@@ -95,13 +95,20 @@
   </dialog>
   <dialog id="account-dialog" aria-labelledby="account-heading">
     <div class="dialog-header"><h2 id="account-heading">Minha conta</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
-    <p id="account-name" class="muted"></p>
+    <div class="profile-picture">
+      <button id="change-photo" type="button" aria-label="Trocar foto" aria-describedby="photo-help" disabled>
+        <span id="profile-avatar" aria-hidden="true">
+          <span id="profile-initials"></span>
+          <img id="account-avatar" alt="" hidden>
+        </span>
+        <span class="photo-overlay" aria-hidden="true">Trocar foto</span>
+      </button>
+      <input id="profile-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <p id="photo-help" class="muted"></p>
+      <strong id="profile-display-name"></strong>
+      <span id="profile-role" class="muted" hidden>Administrador</span>
+    </div>
     <p id="account-status" class="muted" role="status" hidden></p>
-    <form id="avatar-form" class="account-form" hidden>
-      <img id="account-avatar" width="72" height="72" alt="Sua foto de perfil" hidden>
-      <label class="field">Foto de perfil<input id="account-photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
-      <button class="outline" type="submit">Salvar foto</button>
-    </form>
     <form id="password-form" class="account-form">
       <h3>Trocar senha</h3>
       <label class="field">Senha atual<input id="current-password" type="password" autocomplete="current-password" required></label>

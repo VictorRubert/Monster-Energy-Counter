@@ -408,42 +408,55 @@ view['start-login'].addEventListener('click', openLogin);
 function showAvatar(image) {
   const preview = view['account-avatar'];
   preview.hidden = !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image ?? '');
+  view['profile-initials'].hidden = !preview.hidden;
   if (preview.hidden) preview.removeAttribute('src');
   else preview.src = image;
 }
 
 view['account-button'].addEventListener('click', () => {
   if (!user || demo) return;
-  view['account-name'].textContent = `${user.name}${user.is_admin ? ' · Administrador' : ''}`;
+  view['profile-display-name'].textContent = user.name;
+  view['profile-initials'].textContent = user.name.trim().split(/\s+/u).slice(0, 2)
+    .map(part => Array.from(part)[0]).join('').toLocaleUpperCase('pt-BR');
+  view['profile-role'].hidden = !user.is_admin;
   view['member-form'].hidden = !user.is_admin;
-  view['avatar-form'].hidden = !user.accountReady;
+  const changePhoto = view['change-photo'];
+  changePhoto.disabled = !user.accountReady || changePhoto.getAttribute('aria-busy') === 'true';
+  view['photo-help'].textContent = user.accountReady
+    ? 'Clique na imagem para alterar · JPG, PNG ou WebP, até 5 MB'
+    : 'A troca de foto ainda não está disponível.';
   showAvatar(user.avatar);
   message(view['account-status'], '');
   view['account-dialog'].showModal();
 });
 view['account-dialog'].addEventListener('close', () => {
-  for (const id of ['avatar-form', 'password-form', 'member-form']) view[id].reset();
+  for (const id of ['password-form', 'member-form']) view[id].reset();
+  view['profile-photo'].value = '';
 });
 
-async function accountAction(event, action, success) {
+function accountAction(event, action, success) {
   event.preventDefault();
+  return saveAccountChange(event.currentTarget.querySelector('button[type=submit]'), action, success);
+}
+
+async function saveAccountChange(button, action, success) {
   const profile = user;
   if (!profile || demo) return;
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type=submit]');
   if (button.disabled) return;
   button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
   message(view['account-status'], 'Salvando…');
   try {
     await action(profile);
     if (user === profile && view['account-dialog'].open) {
-      form.reset();
+      button.form?.reset();
       message(view['account-status'], success);
     }
   } catch (error) {
     if (user === profile && view['account-dialog'].open) message(view['account-status'], error.message || 'Não foi possível salvar.');
   } finally {
-    button.disabled = false;
+    button.removeAttribute('aria-busy');
+    button.disabled = button === view['change-photo'] && !user?.accountReady;
   }
 }
 
@@ -460,9 +473,17 @@ view['member-form'].addEventListener('submit', event => accountAction(event, pro
   });
 }, 'Conta criada e liberada para o setor.'));
 
-view['avatar-form'].addEventListener('submit', event => accountAction(event, async profile => {
-  const file = view['account-photo'].files?.[0];
-  if (!file || file.size > 10 * 1024 * 1024) throw new Error('Escolha uma foto de até 10 MB.');
+view['change-photo'].addEventListener('click', () => view['profile-photo'].click());
+view['profile-photo'].addEventListener('change', event => {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) saveAccountChange(view['change-photo'], profile => saveProfilePhoto(profile, file), 'Foto de perfil atualizada.');
+});
+
+async function saveProfilePhoto(profile, file) {
+  if (file.size > 5 * 1024 * 1024) throw new Error('Escolha uma foto de até 5 MB.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Escolha uma imagem JPG, PNG ou WebP.');
   const source = URL.createObjectURL(file);
   let encoded;
   try {
@@ -488,7 +509,7 @@ view['avatar-form'].addEventListener('submit', event => accountAction(event, asy
     profile.avatar = encoded;
     showAvatar(encoded);
   }
-}, 'Foto de perfil atualizada.'));
+}
 
 view['auth-button'].addEventListener('click', async () => {
   if (!user) return;

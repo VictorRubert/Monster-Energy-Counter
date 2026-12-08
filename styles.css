@@ -225,5 +225,15 @@ dialog::backdrop { background: #050608c9; backdrop-filter: blur(4px); }
 
 .account-form { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
 .account-form h3 { font-size: 1rem; margin: 0 0 12px; }
-#account-avatar { display: block; object-fit: cover; border-radius: 50%; margin-bottom: 12px; }
-#account-photo { width: 100%; }
+.profile-picture { display: grid; justify-items: center; gap: 8px; margin-block: 14px 18px; text-align: center; }
+.profile-picture .muted { margin: 0; }
+#change-photo { position: relative; width: 112px; height: 112px; border: 2px solid #53636f; border-radius: 50%; padding: 0; overflow: hidden; color: var(--text); background: #252d36; }
+#change-photo:not(:disabled):hover, #change-photo:focus-visible { border-color: var(--ice); }
+#change-photo:disabled:not([aria-busy]) { opacity: 1; }
+#profile-avatar { display: grid; place-items: center; width: 100%; height: 100%; }
+#profile-initials { font-size: 2rem; font-weight: 750; color: var(--ice); transform: translateY(-6px); }
+#account-avatar { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-overlay { position: absolute; inset: auto 0 0; padding: 7px 0 10px; background: #080b10e6; color: #fff; font-size: .7rem; font-weight: 750; }
+#change-photo:disabled:not([aria-busy]) .photo-overlay { display: none; }
+#profile-display-name { overflow-wrap: anywhere; }
+#account-status { text-align: center; }
