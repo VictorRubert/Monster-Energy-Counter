@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0d0f">
+  <meta name="description" content="Registre suas latas e acompanhe o placar mensal do setor.">
+  <title>Contador de Monster</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topline">
+      <a class="brand" href="./">
+        <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M10 8h4l1 2v6h-6v-6zM9 10h6"/></svg></span>
+        <span>Contador de Monster</span>
+      </a>
+      <div class="top-actions"><span id="mode-label" class="pill" hidden></span><button id="auth-button" class="outline" type="button" hidden>Entrar</button></div>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="locked" class="empty locked" hidden>
+      <h1>Acesso privado</h1>
+      <p>Entre com sua conta do setor para abrir o painel.</p>
+      <button id="start-login" class="primary" type="button">Entrar</button>
+    </section>
+    <div id="dashboard" hidden>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow" id="hero-month"></p>
+          <h1>Placar <span>do setor</span></h1>
+          <p class="lede">Fotografe a lata e confirme a variante para somar no placar.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="metal-grain"></div>
+          <img class="hero-can" src="./assets/ultra-white.webp" width="250" height="625" alt="">
+        </div>
+        <button id="start-scan" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/></svg> Registrar lata <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+      </section>
+      <section class="stats" aria-label="Resumo do mês">
+        <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l2 4v13l-2 1H8l-2-1V7zM6 7h12M6 17h12"/></svg></span><div><span class="stat-label">Minhas latas</span><strong id="my-total">—</strong></div></div>
+        <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11h5v9m0 0V5h8v15m0 0v-7h5v7z"/></svg></span><div><span class="stat-label">Minha posição</span><strong id="my-rank">—</strong></div></div>
+        <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4M16 3a4 4 0 0 1 0 8"/><circle cx="8" cy="7" r="4"/></svg></span><div><span class="stat-label">Total do setor</span><strong id="team-total">—</strong></div></div>
+      </section>
+      <section class="ranking" aria-labelledby="ranking-heading">
+        <div class="ranking-title">
+          <div><h2 id="ranking-heading">Ranking mensal</h2><p id="ranking-description"></p></div>
+          <label class="month-label"><span class="sr-only">Mês do ranking</span><input id="month" type="month" placeholder="AAAA-MM" required></label>
+        </div>
+        <p id="winner" class="winner" hidden></p>
+        <p id="board-message" class="empty" role="status" hidden></p>
+        <table id="score-table" hidden>
+          <thead><tr><th scope="col">Posição</th><th scope="col">Pessoa</th><th scope="col">Latas</th></tr></thead>
+          <tbody id="scores"></tbody>
+        </table>
+      </section>
+      <section class="ranking sector-metrics" aria-labelledby="metrics-heading">
+        <div class="ranking-title"><div><h2 id="metrics-heading">Métricas do setor</h2><p id="metrics-period"></p></div></div>
+        <p id="metrics-status" class="empty" role="status">Carregando as métricas…</p>
+        <div id="metrics-content" hidden>
+          <dl class="metrics-totals">
+            <div><dt>Latas no período</dt><dd id="metrics-total"></dd></div>
+            <div><dt>Pessoas que registraram</dt><dd id="metrics-people"></dd></div>
+            <div><dt>Comparação mensal</dt><dd id="metrics-difference"></dd><small id="metrics-previous"></small></div>
+          </dl>
+          <div class="metrics-details">
+            <div><h3>Latas por dia</h3><ol id="metrics-days" class="daily-chart"></ol><p class="muted" id="metrics-day-note" hidden></p></div>
+            <div><h3>Variantes</h3><ol id="metrics-flavors" class="flavor-chart"></ol></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="shell footer"><span>Horário de Brasília</span></footer>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="scan-dialog" aria-labelledby="scan-title">
+    <div class="dialog-header"><h2 id="scan-title">Registrar lata</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
+    <form id="scan-form">
+      <p id="scan-instruction" class="muted">Enquadre a lata inteira, com o rótulo ou o código de barras voltado para a câmera.</p>
+      <div id="camera-frame" class="camera-frame" hidden>
+        <video id="camera-preview" autoplay playsinline muted aria-label="Visualização da câmera"></video>
+        <div class="camera-guide" aria-hidden="true"></div>
+      </div>
+      <img id="photo-preview" alt="Foto tirada da lata" hidden>
+      <div class="photo-actions">
+        <button id="camera" class="outline" type="button" autofocus>Abrir câmera</button>
+        <button id="take-photo" class="shutter" type="button" aria-label="Tirar foto" hidden></button>
+      </div>
+      <p id="scan-status" class="muted" role="status"></p>
+      <p id="save-error" class="error" role="alert" hidden></p>
+      <button id="save" class="primary full" type="submit" hidden disabled>Confirmar e salvar 1 lata</button>
+    </form>
+  </dialog>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <div class="dialog-header"><h2 id="login-title">Entrar</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
+    <form id="login-form">
+      <p id="login-help" class="muted"></p>
+      <label class="field">E-mail <input id="email" type="email" autocomplete="username" required></label>
+      <label class="field">Senha <input id="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button id="login-submit" class="primary full" type="submit">Entrar</button>
+    </form>
+  </dialog>
+  <template id="score-row">
+    <tr><td class="rank-cell"></td><td><span class="person"><span class="avatar" aria-hidden="true"></span><span class="person-name"></span><span class="you" hidden>Você</span></span></td><td class="count-cell"></td></tr>
+  </template>
+</body>
+</html>

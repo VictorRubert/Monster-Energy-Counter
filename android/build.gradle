@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'br.com.contadordemonster'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    defaultConfig {
+        applicationId 'br.com.contadordemonster'
+        minSdk 28
+        targetSdk 35
+        versionCode 9
+        versionName '1.0.8'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            assets.srcDirs = [layout.buildDirectory.dir('generated/app-assets')]
+        }
+    }
+}
+
+def stageAppAssets = tasks.register('stageAppAssets', Sync) {
+    into layout.buildDirectory.dir('generated/app-assets')
+    into('web') {
+        from('..') {
+            include 'index.html', 'styles.css', 'app.js', 'catalog.js', 'config.js',
+                'store.js', 'recognition.js', 'barcodes.json', 'assets/ultra-white.webp', 'vendor/**'
+        }
+    }
+}
+tasks.named('preBuild') {
+    dependsOn stageAppAssets
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

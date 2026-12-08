@@ -1,0 +1,488 @@
+import { config } from './config.js';
+import { variants, suggestFromText } from './catalog.js';
+import { identifyVariant, prepareRecognition } from './recognition.js';
+import { cloudStore, demoStore, monthKey, monthTitle } from './store.js';
+
+const view = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
+const demo = !config.supabaseUrl && !config.supabaseKey;
+let store;
+let user;
+let boardRequest = 0;
+let renderedMonth;
+let photoRequest = 0;
+let cameraStream;
+let recognizedVariant = '';
+const nativeCamera = window.MonsterCamera;
+let nativeScanTimeout;
+let barcodesTask;
+
+let pendingSave;
+let saving = false;
+let toastTimer;
+
+const number = new Intl.NumberFormat('pt-BR');
+const names = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+const demoLabel = demo ? 'Demonstração' : '';
+
+function message(node, value) {
+  node.hidden = !value;
+  node.textContent = value || '';
+}
+
+function notify(value) {
+  message(view.toast, value);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => message(view.toast, ''), 4800);
+}
+
+function setSession(profile) {
+  user = profile;
+  view.dashboard.hidden = !user;
+  view.locked.hidden = Boolean(user);
+  message(view['mode-label'], demoLabel);
+  view['auth-button'].hidden = !user;
+  view['auth-button'].textContent = 'Sair';
+  if (user) updateBoard();
+  else {
+    boardRequest++;
+    renderedMonth = null;
+    view.scores.replaceChildren();
+    view['score-table'].hidden = true;
+    view['metrics-content'].hidden = true;
+    view['metrics-days'].replaceChildren();
+    view['metrics-flavors'].replaceChildren();
+    for (const id of ['my-total', 'my-rank', 'team-total', 'metrics-total', 'metrics-people', 'metrics-difference']) {
+      view[id].textContent = '—';
+    }
+    for (const id of ['winner', 'board-message', 'metrics-status', 'metrics-period', 'toast']) {
+      message(view[id], '');
+    }
+    if (view['scan-dialog'].open) view['scan-dialog'].close();
+    stopCamera();
+  }
+}
+
+function updatePeriod() {
+  const current = monthKey();
+  const lastMaximum = view.month.max;
+  view.month.max = current;
+  if (!view.month.value || view.month.value === lastMaximum && current !== lastMaximum) {
+    view.month.value = current;
+  }
+  view['hero-month'].textContent = monthTitle(current);
+  return current;
+}
+
+function rankRows(rows) {
+  let place = 0;
+  const ordered = [...rows].sort((a, b) => b.total - a.total || names.compare(a.name, b.name) || a.id.localeCompare(b.id));
+  return ordered.map((row, index) => {
+    if (index === 0 || row.total !== ordered[index - 1].total) place = index + 1;
+    return { ...row, place: row.total ? place : null };
+  });
+}
+
+function drawRows(rows) {
+  const fragment = document.createDocumentFragment();
+  for (const row of rows) {
+    const node = view['score-row'].content.cloneNode(true);
+    node.querySelector('tr').classList.toggle('mine', row.id === user.id);
+    node.querySelector('.rank-cell').textContent = row.place ? `${row.place}º` : '—';
+    node.querySelector('.avatar').textContent = row.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]).join('').toUpperCase();
+    node.querySelector('.person-name').textContent = row.name;
+    node.querySelector('.you').hidden = row.id !== user.id;
+    node.querySelector('.count-cell').textContent = number.format(row.total);
+    fragment.append(node);
+  }
+  view.scores.replaceChildren(fragment);
+  view['score-table'].hidden = !rows.length;
+}
+
+function sessionRevoked(error) {
+  if (!['42501', 'PGRST301', 'PGRST303'].includes(error?.code)) return false;
+  setSession(null);
+  notify('Acesso encerrado. Entre novamente com uma conta ativa.');
+  return true;
+}
+
+async function updateMetrics(month, current, request) {
+  view['metrics-content'].hidden = true;
+  message(view['metrics-period'], monthTitle(month));
+  message(view['metrics-status'], 'Carregando as métricas…');
+  try {
+    const data = await store.metrics(month);
+    if (request !== boardRequest) return;
+    view['metrics-total'].textContent = number.format(data.total);
+    view['metrics-people'].textContent = number.format(data.people);
+    const change = data.previous === null ? null : data.total - data.previous;
+    view['metrics-difference'].textContent = change === null ? '—' : `${change > 0 ? '+' : ''}${number.format(change)} latas`;
+    view['metrics-previous'].textContent = data.previous === null ? 'Histórico diário incompleto'
+      : `${number.format(data.previous)} no ${month === current ? 'mesmo intervalo do mês anterior' : 'mês anterior'}`;
+
+    const days = new Map(data.days.map(row => [Number(row.day.slice(-2)), row.total]));
+    const monthEnd = new Date(`${month}-01T00:00:00Z`);
+    monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+    const dayCount = month === current ? Number(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Sao_Paulo', day: 'numeric',
+    }).format(new Date())) : monthEnd.getUTCDate();
+    const peak = Math.max(1, ...days.values());
+    view['metrics-days'].replaceChildren(...Array.from({ length: dayCount }, (_, index) => {
+      const day = index + 1;
+      const amount = days.get(day) ?? 0;
+      const bar = document.createElement('li');
+      bar.title = `Dia ${day} · ${number.format(amount)} latas`;
+      bar.setAttribute('aria-label', bar.title);
+      bar.style.setProperty('--amount', `${amount / peak * 100}%`);
+      const label = document.createElement('span');
+      label.textContent = day === 1 || day % 5 === 0 || day === dayCount ? String(day) : '';
+      bar.append(label);
+      return bar;
+    }));
+    const dated = [...days.values()].reduce((sum, amount) => sum + amount, 0);
+    message(view['metrics-day-note'], dated < data.total ? 'Os registros locais antigos não têm data por dia.' : '');
+
+    const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+    view['metrics-flavors'].replaceChildren(...[...data.flavors].sort((a, b) => b.total - a.total).map(row => {
+      const item = document.createElement('li');
+      const name = document.createElement('span');
+      const count = document.createElement('strong');
+      name.textContent = Object.hasOwn(variants, row.variant) ? variants[row.variant] : row.variant;
+      count.textContent = `${number.format(row.total)} · ${percent.format(row.total / data.total)}`;
+      item.append(name, count);
+      return item;
+    }));
+    message(view['metrics-status'], data.total ? '' : 'Nenhum registro no mês selecionado.');
+    view['metrics-content'].hidden = false;
+  } catch (error) {
+    if (request === boardRequest && !sessionRevoked(error)) {
+      message(view['metrics-status'], 'Não foi possível carregar as métricas do setor.');
+    }
+  }
+}
+
+async function updateBoard() {
+  if (!user) return;
+  const request = ++boardRequest;
+  const current = updatePeriod();
+  const month = view.month.value;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '0001-01' || month > current) {
+    renderedMonth = null;
+    message(view['ranking-description'], '');
+    message(view['board-message'], 'Escolha um mês até o atual (AAAA-MM).');
+    view['score-table'].hidden = true;
+    message(view.winner, '');
+    view['metrics-content'].hidden = true;
+    message(view['metrics-period'], '');
+    message(view['metrics-status'], 'Selecione um mês válido no ranking.');
+    return;
+  }
+  if (month !== renderedMonth) {
+    renderedMonth = null;
+    message(view['ranking-description'], monthTitle(month));
+    message(view['board-message'], 'Carregando o placar…');
+    message(view.winner, '');
+    view['score-table'].hidden = true;
+  }
+  updateMetrics(month, current, request);
+  try {
+    const activeRequest = store.leaderboard(null);
+    const [active, selected] = await Promise.all([activeRequest, month === current ? activeRequest : store.leaderboard(month)]);
+    if (request !== boardRequest) return;
+    const activeRows = rankRows(active);
+    const self = activeRows.find(row => row.id === user.id);
+    view['my-total'].textContent = number.format(self?.total ?? 0);
+    view['my-rank'].textContent = self?.place ? `${self.place}º` : '—';
+    view['team-total'].textContent = number.format(activeRows.reduce((sum, row) => sum + row.total, 0));
+    const rows = rankRows(selected);
+    const leaders = rows.filter(row => row.place === 1);
+    message(view.winner, '');
+    if (month < current && leaders.length) {
+      const winners = new Intl.ListFormat('pt-BR').format(leaders.map(row => row.name));
+      message(view.winner, leaders.length === 1 ? `Vencedor do mês: ${winners}` : `Empate em primeiro lugar: ${winners}`);
+    }
+    drawRows(leaders.length ? rows : []);
+    message(view['board-message'], leaders.length ? '' : 'Ainda não há latas registradas neste mês.');
+    renderedMonth = month;
+  } catch (error) {
+    if (request === boardRequest && !sessionRevoked(error)) {
+      message(view['board-message'], renderedMonth ? 'Não foi possível atualizar o placar.' : 'Não foi possível carregar o ranking. Tente novamente em instantes.');
+    }
+  }
+}
+
+function openLogin() {
+  view['login-form'].reset();
+  message(view['login-error'], '');
+  message(view['login-help'], demo ? 'Entre com a conta de demonstração para explorar dados fictícios.' : 'Use o e-mail e a senha cadastrados para sua conta do setor.');
+  view['login-dialog'].showModal();
+}
+
+function openScan() {
+  if (!user) return;
+  prepareRecognition();
+  view['scan-form'].reset();
+  pendingSave = null;
+  recognizedVariant = '';
+  view.camera.disabled = false;
+  view.camera.hidden = false;
+  view.camera.textContent = 'Abrir câmera';
+  view.save.hidden = true;
+  view.save.disabled = true;
+  view.save.textContent = 'Confirmar e salvar 1 lata';
+  view['photo-preview'].hidden = true;
+  message(view['save-error'], '');
+  message(view['scan-status'], '');
+  view['scan-dialog'].showModal();
+}
+
+function stopCamera() {
+  cameraStream?.getTracks().forEach(track => track.stop());
+  cameraStream = null;
+  view['camera-preview'].srcObject = null;
+  view['camera-frame'].hidden = true;
+  view['take-photo'].hidden = true;
+}
+
+async function startCamera() {
+  if (!user || !view['scan-dialog'].open) return;
+  const request = ++photoRequest;
+  const video = view['camera-preview'];
+  recognizedVariant = '';
+  view.save.hidden = true;
+  view.save.disabled = true;
+  view.camera.disabled = true;
+  message(view['scan-status'], 'Abrindo a câmera…');
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Unsupported camera');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+    });
+    if (!view['scan-dialog'].open || request !== photoRequest || document.hidden) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    cameraStream = stream;
+    video.srcObject = stream;
+    view['camera-frame'].hidden = false;
+    await video.play();
+    if (request !== photoRequest || !view['scan-dialog'].open) return;
+    view['photo-preview'].hidden = true;
+    view['photo-preview'].removeAttribute('src');
+    view.camera.hidden = true;
+    view['take-photo'].hidden = false;
+    message(view['scan-status'], '');
+  } catch (error) {
+    if (request !== photoRequest) return;
+    stopCamera();
+    message(view['scan-status'], error.name === 'NotAllowedError'
+      ? 'Permita o acesso à câmera para tirar a foto.'
+      : 'Câmera indisponível. Verifique se outro app está usando a câmera e tente novamente.');
+  } finally {
+    if (request === photoRequest) view.camera.disabled = false;
+  }
+}
+
+async function takePhoto() {
+  const video = view['camera-preview'];
+  if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+  const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
+  const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight);
+  // Keep a margin around the guide so the lid and label survive capture.
+  const width = clientWidth * .62 / scale;
+  const height = clientHeight * .94 / scale;
+  if (!width || !height) return;
+  const outputScale = Math.min(1, 1440 / height);
+  const shot = document.createElement('canvas');
+  shot.width = Math.round(width * outputScale);
+  shot.height = Math.round(height * outputScale);
+  shot.getContext('2d').drawImage(video, (videoWidth - width) / 2, (videoHeight - height) / 2,
+    width, height, 0, 0, shot.width, shot.height);
+  const preview = view['photo-preview'];
+  preview.src = shot.toDataURL('image/jpeg', .85);
+  preview.hidden = false;
+
+  const request = ++photoRequest;
+  stopCamera();
+  view.camera.hidden = false;
+  view.camera.textContent = 'Tirar outra foto';
+  message(view['scan-status'], 'Analisando a lata…');
+  if (typeof nativeCamera?.analyze === 'function') {
+    view.camera.disabled = true;
+    clearTimeout(nativeScanTimeout);
+    nativeScanTimeout = setTimeout(async () => {
+      if (request !== photoRequest || !view['scan-dialog'].open) return;
+      view.camera.disabled = false;
+      if (!recognizedVariant) showRecognition(request, await identifyVariant(shot, ''));
+    }, 8500);
+    try {
+      nativeCamera.analyze(request, shot.toDataURL('image/jpeg', .94));
+      return;
+    } catch {
+      clearTimeout(nativeScanTimeout);
+      view.camera.disabled = false;
+    }
+  }
+  showRecognition(request, await identifyVariant(shot));
+}
+
+function showRecognition(request, suggestion, barcode) {
+  if (request !== photoRequest || pendingSave || !view['scan-dialog'].open) return;
+  if (suggestion && Object.hasOwn(variants, suggestion)) {
+    recognizedVariant = suggestion;
+    view.save.hidden = false;
+    view.save.disabled = false;
+    message(view['scan-status'], `Variante identificada: ${variants[suggestion]}. Confira antes de salvar.`);
+  } else {
+    message(view['scan-status'], barcode
+      ? `Li o código ${barcode}, mas não encontrei a variante. Tente fotografar o rótulo de frente.`
+      : 'Não consegui identificar a lata. Tire outra foto mostrando o código de barras ou o nome da variante.');
+  }
+}
+
+async function identifyNativeCapture(event) {
+  const { id, stage, value, text } = event.data ?? {};
+  if (id !== photoRequest || !view['scan-dialog'].open) return;
+
+  if (stage === 'text') {
+    const variant = text && suggestFromText(text);
+    if (variant && variant !== 'zero-sugar') showRecognition(id, variant, value);
+    return;
+  }
+
+  clearTimeout(nativeScanTimeout);
+  view.camera.disabled = false;
+  if (stage === 'error') {
+    message(view['scan-status'], value === 'camera_busy' ? 'A análise anterior ainda está terminando. Tente outra foto.'
+      : 'Não foi possível analisar essa captura. Tire outra foto.');
+    return;
+  }
+  if (recognizedVariant) return;
+  if (stage !== 'result') return;
+
+  let variant = '';
+  if (value) {
+    barcodesTask ??= fetch('./barcodes.json').then(response => response.ok ? response.json() : {}).catch(() => ({}));
+    const barcodes = await barcodesTask;
+    variant = Object.hasOwn(barcodes, value) ? barcodes[value] : '';
+  }
+  if (!variant && id === photoRequest) {
+    const preview = view['photo-preview'];
+    try {
+      await preview.decode();
+      const frame = document.createElement('canvas');
+      frame.width = preview.naturalWidth;
+      frame.height = preview.naturalHeight;
+      frame.getContext('2d').drawImage(preview, 0, 0);
+      variant = await identifyVariant(frame, text || '');
+    } catch {
+      variant = '';
+    }
+  }
+  showRecognition(id, variant, value);
+}
+window.addEventListener('monster-camera', identifyNativeCapture);
+
+function pauseCamera() {
+  photoRequest++;
+  stopCamera();
+  view.camera.hidden = false;
+  view.camera.disabled = false;
+  message(view['scan-status'], '');
+}
+
+view.month.addEventListener('change', updateBoard);
+window.addEventListener('focus', () => {
+  if (user && !document.hidden) updateBoard();
+});
+setInterval(() => {
+  if (user && !document.hidden) updateBoard();
+}, 60000);
+window.addEventListener('storage', event => {
+  if (demo && user && event.key === 'contador-monster:demo:v1') updateBoard();
+});
+view['start-login'].addEventListener('click', openLogin);
+view['auth-button'].addEventListener('click', async () => {
+  if (!user) return;
+  try {
+    await store.signOut();
+    setSession(null);
+  } catch {
+    notify('Não foi possível sair. Tente novamente.');
+  }
+});
+view['start-scan'].addEventListener('click', openScan);
+document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
+  if (!saving) button.closest('dialog').close();
+}));
+view['scan-dialog'].addEventListener('cancel', event => {
+  if (saving) event.preventDefault();
+});
+view['scan-dialog'].addEventListener('close', () => {
+  clearTimeout(nativeScanTimeout);
+  photoRequest++;
+  recognizedVariant = '';
+  stopCamera();
+  view['photo-preview'].removeAttribute('src');
+});
+view.camera.addEventListener('click', startCamera);
+view['take-photo'].addEventListener('click', takePhoto);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && view['scan-dialog'].open && (cameraStream || view.camera.disabled && !pendingSave && view['photo-preview'].hidden)) pauseCamera();
+});
+
+view['scan-form'].addEventListener('submit', async event => {
+  event.preventDefault();
+  if (saving || !user || !recognizedVariant) return;
+  pendingSave ??= { id: crypto.randomUUID(), variant: recognizedVariant };
+  saving = true;
+  view.save.disabled = true;
+  view.save.textContent = 'Salvando…';
+  view.camera.disabled = true;
+  message(view['save-error'], '');
+  try {
+    await store.save(pendingSave.id, pendingSave.variant);
+    if (!user) return;
+    view['scan-dialog'].close();
+    view.month.value = monthKey();
+    updateBoard();
+    notify('1 lata salva no placar.');
+  } catch (error) {
+    if (sessionRevoked(error)) return;
+    message(view['save-error'], 'Não consegui confirmar o registro. Tente salvar novamente para concluir o mesmo registro.');
+    view.save.textContent = 'Tentar salvar novamente';
+  } finally {
+    saving = false;
+    view.save.disabled = false;
+  }
+});
+
+view['login-form'].addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!store || view['login-submit'].disabled) return;
+  view['login-submit'].disabled = true;
+  message(view['login-error'], '');
+  try {
+    const profile = await store.signIn(view.email.value.trim(), view.password.value);
+    setSession(profile);
+    view['login-form'].reset();
+    view['login-dialog'].close();
+  } catch (error) {
+    message(view['login-error'], error instanceof Error ? error.message : 'Não foi possível entrar. Tente novamente.');
+  } finally {
+    view['login-submit'].disabled = false;
+  }
+});
+
+try {
+  store = demo ? demoStore() : await cloudStore(config);
+  setSession(await store.user());
+  store.onSignOut?.(() => {
+    if (user) setSession(null);
+  });
+} catch {
+  view.locked.hidden = false;
+  view.locked.querySelector('p').textContent = 'Não foi possível conectar ao serviço de login. Reabra a página para tentar novamente.';
+  view['start-login'].hidden = true;
+}

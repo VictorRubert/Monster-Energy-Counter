@@ -1,0 +1,9 @@
+/dist/
+/android/.gradle/
+/android/build/
+/android/local.properties
+*.apk
+*.idsig
+*.jks
+*.p12
+.env*
