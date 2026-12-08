@@ -133,13 +133,38 @@ export async function cloudStore(config) {
 
   async function getProfile(user) {
     if (!user) return null;
+    const profile = await client.rpc('monster_profile').maybeSingle();
+    if (!profile.error) return profile.data && { ...profile.data, email: user.email, accountReady: true };
+    if (profile.error.code !== 'PGRST202') throw profile.error;
     const { data, error } = await client.from('sector_members').select('id,name')
       .eq('id', user.id).eq('active', true).maybeSingle();
     if (error) throw error;
-    return data;
+    return data && { ...data, email: user.email };
   }
 
   return {
+    async changePassword(email, current, password) {
+      const check = createClient(config.supabaseUrl, config.supabaseKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'monster-password-check' },
+      });
+      const { error: verifyError } = await check.auth.signInWithPassword({ email, password: current });
+      if (verifyError) throw new Error(verifyError.code === 'invalid_credentials'
+        ? 'Senha atual incorreta.' : 'Não foi possível verificar sua senha atual.');
+      const { error } = await check.auth.updateUser({ password });
+      await check.auth.signOut({ scope: 'local' }).catch(() => {});
+      if (error) throw new Error('O Supabase recusou a nova senha. Verifique os requisitos ou tente novamente.');
+    },
+    async saveAvatar(image) {
+      const { error } = await client.rpc('monster_set_avatar', { image });
+      if (error) throw new Error('Não foi possível salvar a foto.');
+    },
+    async createMember(details) {
+      const { error } = await client.functions.invoke('create-sector-user', { body: details });
+      if (error) {
+        const response = error.context instanceof Response ? await error.context.json().catch(() => null) : null;
+        throw new Error(response?.message || 'Não foi possível criar a conta. Confira a função no Supabase.');
+      }
+    },
     onSignOut(callback) {
       client.auth.onAuthStateChange(event => {
         if (event === 'SIGNED_OUT') callback();

@@ -41,6 +41,7 @@ function setSession(profile) {
   view.locked.hidden = Boolean(user);
   message(view['mode-label'], demoLabel);
   view['auth-button'].hidden = !user;
+  view['account-button'].hidden = !user || demo;
   view['auth-button'].textContent = 'Sair';
   if (user) updateBoard();
   else {
@@ -57,6 +58,7 @@ function setSession(profile) {
     for (const id of ['winner', 'board-message', 'metrics-status', 'metrics-period', 'toast']) {
       message(view[id], '');
     }
+    if (view['account-dialog'].open) view['account-dialog'].close();
     if (view['scan-dialog'].open) view['scan-dialog'].close();
     stopCamera();
   }
@@ -403,6 +405,91 @@ window.addEventListener('storage', event => {
   if (demo && user && event.key === 'contador-monster:demo:v1') updateBoard();
 });
 view['start-login'].addEventListener('click', openLogin);
+function showAvatar(image) {
+  const preview = view['account-avatar'];
+  preview.hidden = !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image ?? '');
+  if (preview.hidden) preview.removeAttribute('src');
+  else preview.src = image;
+}
+
+view['account-button'].addEventListener('click', () => {
+  if (!user || demo) return;
+  view['account-name'].textContent = `${user.name}${user.is_admin ? ' · Administrador' : ''}`;
+  view['member-form'].hidden = !user.is_admin;
+  view['avatar-form'].hidden = !user.accountReady;
+  showAvatar(user.avatar);
+  message(view['account-status'], '');
+  view['account-dialog'].showModal();
+});
+view['account-dialog'].addEventListener('close', () => {
+  for (const id of ['avatar-form', 'password-form', 'member-form']) view[id].reset();
+});
+
+async function accountAction(event, action, success) {
+  event.preventDefault();
+  const profile = user;
+  if (!profile || demo) return;
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type=submit]');
+  if (button.disabled) return;
+  button.disabled = true;
+  message(view['account-status'], 'Salvando…');
+  try {
+    await action(profile);
+    if (user === profile && view['account-dialog'].open) {
+      form.reset();
+      message(view['account-status'], success);
+    }
+  } catch (error) {
+    if (user === profile && view['account-dialog'].open) message(view['account-status'], error.message || 'Não foi possível salvar.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+view['password-form'].addEventListener('submit', event => accountAction(event, profile => {
+  const password = view['new-password'].value;
+  if (password !== view['repeat-password'].value) throw new Error('As duas novas senhas precisam ser iguais.');
+  return store.changePassword(profile.email, view['current-password'].value, password);
+}, 'Senha atualizada.'));
+
+view['member-form'].addEventListener('submit', event => accountAction(event, profile => {
+  if (!profile.is_admin) throw new Error('Somente administradores podem criar contas.');
+  return store.createMember({
+    name: view['member-name'].value, email: view['member-email'].value, password: view['member-password'].value,
+  });
+}, 'Conta criada e liberada para o setor.'));
+
+view['avatar-form'].addEventListener('submit', event => accountAction(event, async profile => {
+  const file = view['account-photo'].files?.[0];
+  if (!file || file.size > 10 * 1024 * 1024) throw new Error('Escolha uma foto de até 10 MB.');
+  const source = URL.createObjectURL(file);
+  let encoded;
+  try {
+    const photo = new Image();
+    photo.src = source;
+    await photo.decode();
+    const size = Math.min(photo.naturalWidth, photo.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 192, 192);
+    ctx.drawImage(photo, (photo.naturalWidth - size) / 2, (photo.naturalHeight - size) / 2, size, size, 0, 0, 192, 192);
+    encoded = canvas.toDataURL('image/jpeg', .78);
+  } catch {
+    throw new Error('Não foi possível abrir essa foto. Tente uma imagem JPG, PNG ou WebP.');
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+  if (user !== profile) return;
+  await store.saveAvatar(encoded);
+  if (user === profile) {
+    profile.avatar = encoded;
+    showAvatar(encoded);
+  }
+}, 'Foto de perfil atualizada.'));
+
 view['auth-button'].addEventListener('click', async () => {
   if (!user) return;
   try {

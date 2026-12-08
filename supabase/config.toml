@@ -1,0 +1,2 @@
+[functions.create-sector-user]
+verify_jwt = false

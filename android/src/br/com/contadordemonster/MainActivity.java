@@ -2,6 +2,7 @@ package br.com.contadordemonster;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -10,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -24,11 +26,13 @@ import java.util.Collections;
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int CAMERA_REQUEST = 41;
+    private static final int PROFILE_PHOTO_REQUEST = 42;
     private static final int BACKGROUND = Color.rgb(12, 13, 15);
     private WebView web;
     private NativeTextRecognition labelReader;
     private NativeCameraCapture cameraCapture;
     private PermissionRequest pendingCamera;
+    private ValueCallback<Uri[]> pendingProfilePhoto;
 
     @Override
     public void onCreate(Bundle state) {
@@ -56,6 +60,26 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (params.isCaptureEnabled() || params.getMode() != FileChooserParams.MODE_OPEN
+                        || pendingProfilePhoto != null) {
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                pendingProfilePhoto = callback;
+                try {
+                    startActivityForResult(picker, PROFILE_PHOTO_REQUEST);
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    pendingProfilePhoto = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 if (!isAppOrigin(request.getOrigin()) || request.getResources().length != 1
@@ -143,6 +167,21 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PROFILE_PHOTO_REQUEST || pendingProfilePhoto == null) return;
+        ValueCallback<Uri[]> callback = pendingProfilePhoto;
+        pendingProfilePhoto = null;
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (uri != null && "content".equals(uri.getScheme())
+                && !getPackageName().equals(uri.getAuthority())) {
+            callback.onReceiveValue(new Uri[] { uri });
+        } else {
+            callback.onReceiveValue(null);
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         web.onPause();
@@ -158,6 +197,8 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (pendingCamera != null) pendingCamera.deny();
         pendingCamera = null;
+        if (pendingProfilePhoto != null) pendingProfilePhoto.onReceiveValue(null);
+        pendingProfilePhoto = null;
         cameraCapture.close();
         labelReader.close();
         web.destroy();

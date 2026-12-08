@@ -17,7 +17,7 @@
         <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M10 8h4l1 2v6h-6v-6zM9 10h6"/></svg></span>
         <span>Contador de Monster</span>
       </a>
-      <div class="top-actions"><span id="mode-label" class="pill" hidden></span><button id="auth-button" class="outline" type="button" hidden>Entrar</button></div>
+      <div class="top-actions"><button id="account-button" class="outline" type="button" hidden>Minha conta</button><span id="mode-label" class="pill" hidden></span><button id="auth-button" class="outline" type="button" hidden>Entrar</button></div>
     </div>
   </header>
   <main class="shell">
@@ -91,6 +91,30 @@
       <p id="scan-status" class="muted" role="status"></p>
       <p id="save-error" class="error" role="alert" hidden></p>
       <button id="save" class="primary full" type="submit" hidden disabled>Confirmar e salvar 1 lata</button>
+    </form>
+  </dialog>
+  <dialog id="account-dialog" aria-labelledby="account-heading">
+    <div class="dialog-header"><h2 id="account-heading">Minha conta</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
+    <p id="account-name" class="muted"></p>
+    <p id="account-status" class="muted" role="status" hidden></p>
+    <form id="avatar-form" class="account-form" hidden>
+      <img id="account-avatar" width="72" height="72" alt="Sua foto de perfil" hidden>
+      <label class="field">Foto de perfil<input id="account-photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+      <button class="outline" type="submit">Salvar foto</button>
+    </form>
+    <form id="password-form" class="account-form">
+      <h3>Trocar senha</h3>
+      <label class="field">Senha atual<input id="current-password" type="password" autocomplete="current-password" required></label>
+      <label class="field">Nova senha<input id="new-password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="field">Confirme a nova senha<input id="repeat-password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="outline" type="submit">Salvar nova senha</button>
+    </form>
+    <form id="member-form" class="account-form" hidden>
+      <h3>Criar usuário</h3>
+      <label class="field">Nome<input id="member-name" type="text" maxlength="70" required></label>
+      <label class="field">E-mail<input id="member-email" type="email" autocomplete="off" required></label>
+      <label class="field">Senha inicial<input id="member-password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="primary" type="submit">Criar usuário</button>
     </form>
   </dialog>
   <dialog id="login-dialog" aria-labelledby="login-title">

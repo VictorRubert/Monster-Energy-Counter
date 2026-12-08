@@ -45,3 +45,11 @@ node build-web.mjs
 ```
 
 Para que o APK veja o mesmo placar, compile-o após configurar o mesmo projeto Supabase. Registros da demonstração permanecem locais.
+
+## Conta e administração
+
+Aplique `sector-account.sql` no SQL Editor do Supabase. Libere o administrador alterando `is_admin` para `true` na linha correspondente de `sector_members`. A migração mantém as contas existentes como membros comuns. Uma pessoa cadastrada no Auth só entra se tiver um perfil ativo em `sector_members`.
+
+Publique `supabase/functions/create-sector-user/index.ts` como Edge Function `create-sector-user`. A configuração do CLI está em `supabase/config.toml`. Se publicar pelo painel, desative a verificação JWT legada da função. O código valida o token com Supabase Auth e verifica a permissão de administrador no banco antes de criar qualquer conta. A chave de serviço usada pela função vem do ambiente do Supabase.
+
+Na área **Minha conta**, os membros podem trocar a senha e a foto. O administrador também pode criar contas comuns com senha inicial. A foto redimensionada fica na tabela de membros e cada pessoa pode ler e salvar sua própria foto.
