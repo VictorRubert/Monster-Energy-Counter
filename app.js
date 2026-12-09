@@ -1,6 +1,6 @@
 import { config } from './config.js';
 import { variants, suggestFromText } from './catalog.js';
-import { identifyBarcode, identifyVariant, lookupBarcode, prepareRecognition } from './recognition.js';
+import { identifyBarcode, identifyVariant, lookupBarcode, prepareRecognition, readPrintedBarcode } from './recognition.js';
 import { cloudStore, demoStore, monthKey, monthTitle } from './store.js';
 
 const view = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
@@ -313,7 +313,7 @@ async function takePhoto() {
   const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
   const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight);
   // Keep a margin around the guide so the lid and label survive capture.
-  const width = clientWidth * .62 / scale;
+  const width = clientWidth * (nativeCamera ? .62 : .74) / scale;
   const height = clientHeight * .94 / scale;
   if (!width || !height) return;
   const outputScale = Math.min(1, 1440 / height);
@@ -351,7 +351,14 @@ async function takePhoto() {
   }
   const barcode = await identifyBarcode(shot).catch(() => '');
   if (request !== photoRequest) return;
-  showRecognition(request, barcode || await identifyVariant(shot));
+  const variant = barcode || await identifyVariant(shot);
+  if (request !== photoRequest) return;
+  if (variant) {
+    showRecognition(request, variant);
+    return;
+  }
+  message(view['scan-status'], 'Tentando ler os números impressos junto ao código…');
+  showRecognition(request, await readPrintedBarcode(shot).catch(() => ''));
 }
 
 function showRecognition(request, suggestion, barcode) {

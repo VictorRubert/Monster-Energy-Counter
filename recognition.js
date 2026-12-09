@@ -110,15 +110,15 @@ export async function identifyBarcode(frame) {
   const scale = Math.min(1, 1100 / Math.max(frame.width, frame.height));
   const width = Math.max(1, Math.round(frame.width * scale));
   const height = Math.max(1, Math.round(frame.height * scale));
-  for (const rotated of [false, true]) {
-    sample.width = rotated ? height : width;
-    sample.height = rotated ? width : height;
+  for (const [quarterTurn, tilt] of [[false, 0], [true, 0], [true, -.12], [true, .12], [false, -.12], [false, .12]]) {
+    sample.width = quarterTurn ? height : width;
+    sample.height = quarterTurn ? width : height;
     const context = sample.getContext('2d', { willReadFrequently: true });
-    if (rotated) {
-      context.translate(height, 0);
-      context.rotate(Math.PI / 2);
-    }
-    context.drawImage(frame, 0, 0, width, height);
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, sample.width, sample.height);
+    context.translate(sample.width / 2, sample.height / 2);
+    context.rotate((quarterTurn ? Math.PI / 2 : 0) + tilt);
+    context.drawImage(frame, -width / 2, -height / 2, width, height);
     const { data } = context.getImageData(0, 0, sample.width, sample.height);
     const gray = new Uint8ClampedArray(data.length / 4);
     for (let index = 0; index < gray.length; index++) {
@@ -252,32 +252,97 @@ function getTextWorker() {
   return textWorker;
 }
 
-function readBrowserText(frame, existingText) {
+function useTextWorker(action) {
   const read = textQueue.then(async () => {
     const worker = await getTextWorker();
-    const readings = [existingText];
     try {
-      for (const image of [frame, [0, .55, 0], [.40, 1, 0], [0, .52, .11]]) {
-        const { data } = await worker.recognize(Array.isArray(image) ? labelCrop(frame, ...image) : image);
-        readings.push(data.text);
-        const text = readings.join('\n');
-        const variant = suggestFromText(text);
-        if (variant && variant !== 'zero-sugar') return text;
-      }
-      return readings.join('\n');
-    } catch {
+      return await action(worker);
+    } catch (error) {
       textWorker = null;
       await worker.terminate().catch(() => {});
-      return readings.join('\n');
+      throw error;
     }
   });
   textQueue = read.catch(() => {});
   return read;
 }
 
-function hasSilverLabel(frame, text) {
-  const label = normalizeLabel(text);
-  if (!/\b(?:monster|ultra)\b/.test(label)) return false;
+function readBrowserText(frame, existingText) {
+  return useTextWorker(async worker => {
+    const readings = [existingText];
+    for (const image of [frame, [0, .55, 0], [.40, 1, 0], [0, .52, .11]]) {
+      const { data } = await worker.recognize(Array.isArray(image) ? labelCrop(frame, ...image) : image);
+      readings.push(data.text);
+      const text = readings.join('\n');
+      const variant = suggestFromText(text);
+      if (variant && variant !== 'zero-sugar') return text;
+    }
+    return readings.join('\n');
+  });
+}
+
+function printedCodeVariant(catalog, text) {
+  for (const line of text.split(/\n/)) {
+    const digits = line.replace(/\s/g, '');
+    if (!/^\d{12,13}$/.test(digits)) continue;
+    const sum = [...digits].reverse().reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+    if (sum % 10 === 0) {
+      const variant = barcodeVariant(catalog, digits);
+      if (variant) return variant;
+    }
+  }
+  return '';
+}
+
+function codeStrip(frame, edge, angle, tight) {
+  const vertical = edge === 'left' || edge === 'right';
+  const width = Math.round(frame.width * (vertical ? (tight ? .30 : .48) : 1));
+  const height = Math.round(frame.height * (vertical ? 1 : .40));
+  const x = edge === 'right' ? frame.width - width : 0;
+  const y = edge === 'bottom' ? frame.height - height : 0;
+  const scale = Math.min(2.5, 1150 / (vertical ? height : width));
+  const sample = document.createElement('canvas');
+  sample.width = Math.round((vertical ? height : width) * scale);
+  sample.height = Math.round((vertical ? width : height) * scale);
+  const context = sample.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, sample.width, sample.height);
+  context.translate(sample.width / 2, sample.height / 2);
+  context.rotate(angle);
+  context.filter = 'grayscale(1) contrast(1.75)';
+  context.drawImage(frame, x, y, width, height, -width * scale / 2, -height * scale / 2, width * scale, height * scale);
+  return sample;
+}
+
+export async function readPrintedBarcode(frame) {
+  const catalog = await loadBarcodeCatalog();
+  return useTextWorker(async worker => {
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
+    try {
+      const quarter = Math.PI / 2;
+      const cutoff = performance.now() + 5000;
+      for (const [edge, angle] of [['right', quarter], ['right', -quarter], ['left', -quarter],
+        ['left', quarter], ['bottom', 0], ['right', quarter - .12], ['left', -quarter + .12]]) {
+        const { data } = await worker.recognize(codeStrip(frame, edge, angle, false));
+        const variant = printedCodeVariant(catalog, data.text);
+        if (variant) return variant;
+        if (performance.now() >= cutoff) return '';
+      }
+      await worker.setParameters({ tessedit_pageseg_mode: '7' });
+      for (const [edge, angle] of [['right', quarter], ['right', -quarter], ['left', -quarter], ['left', quarter]]) {
+        const { data } = await worker.recognize(codeStrip(frame, edge, angle, true));
+        const variant = printedCodeVariant(catalog, data.text);
+        if (variant) return variant;
+        if (performance.now() >= cutoff) return '';
+      }
+      return '';
+    } finally {
+      await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '11' });
+    }
+  });
+}
+
+function hasSilverLabel(frame, minimumLight, minimumFraction) {
   const sample = document.createElement('canvas');
   sample.width = sample.height = 24;
   const context = sample.getContext('2d');
@@ -288,9 +353,9 @@ function hasSilverLabel(frame, text) {
   for (let i = 0; i < data.length; i += 4) {
     const hi = Math.max(data[i], data[i + 1], data[i + 2]);
     const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-    if (lo >= 135 && hi - lo <= 44) light++;
+    if (lo >= minimumLight && hi - lo <= 44) light++;
   }
-  return light >= sample.width * sample.height * .58;
+  return light >= sample.width * sample.height * minimumFraction;
 }
 
 export async function identifyVariant(frame, capturedText) {
@@ -306,6 +371,10 @@ export async function identifyVariant(frame, capturedText) {
   text = await readBrowserText(frame, text).catch(() => text);
   label = suggestFromText(text);
   if (label && label !== 'zero-sugar') return label;
+  const normalized = normalizeLabel(text);
+  const whiteLabel = /\bm[o0]nst[e3]r\b/.test(normalized) && /\bultra\b/.test(normalized)
+    && !/\b(?:paradise|sunrise|gold|black|blue|red|fantasy|ruby|rosa|violet|watermelon|fiesta|peachy|strawberry|vice|guava)\b/.test(normalized);
+  if (whiteLabel && hasSilverLabel(frame, 112, .68)) return 'ultra-white';
 
   const matches = await visualMatches(frame).catch(() => []);
   const [best, next] = matches;
@@ -313,7 +382,7 @@ export async function identifyVariant(frame, capturedText) {
   const visual = best && next && best.score >= .90 && best.score - next.score >= .030 ? best.id : '';
   if (visual && !regular(visual)) return visual;
   if (best?.id === 'ultra-white' && next && best.score >= .86 && best.score - next.score >= .018
-      && hasSilverLabel(frame, text)) return best.id;
+      && /\b(?:monster|ultra)\b/.test(normalized) && hasSilverLabel(frame, 135, .58)) return best.id;
 
   // Reduce background around the guided capture. Accept only an agreeing result.
   if (best && next && !regular(best.id) && best.score >= .865 && best.score - next.score >= .012) {
