@@ -1,6 +1,6 @@
 import { config } from './config.js';
 import { variants, suggestFromText } from './catalog.js';
-import { identifyVariant, prepareRecognition } from './recognition.js';
+import { identifyBarcode, identifyVariant, lookupBarcode, prepareRecognition } from './recognition.js';
 import { cloudStore, demoStore, monthKey, monthTitle } from './store.js';
 
 const view = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
@@ -14,7 +14,6 @@ let cameraStream;
 let recognizedVariant = '';
 const nativeCamera = window.MonsterCamera;
 let nativeScanTimeout;
-let barcodesTask;
 
 let pendingSave;
 let saving = false;
@@ -283,6 +282,10 @@ async function startCamera() {
       return;
     }
     cameraStream = stream;
+    const [track] = stream.getVideoTracks();
+    if (track?.getCapabilities?.().focusMode?.includes('continuous')) {
+      track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    }
     video.srcObject = stream;
     view['camera-frame'].hidden = false;
     await video.play();
@@ -327,14 +330,16 @@ async function takePhoto() {
   stopCamera();
   view.camera.hidden = false;
   view.camera.textContent = 'Tirar outra foto';
-  message(view['scan-status'], 'Analisando a lata…');
+  message(view['scan-status'], 'Lendo o nome e o código de barras…');
   if (typeof nativeCamera?.analyze === 'function') {
     view.camera.disabled = true;
     clearTimeout(nativeScanTimeout);
     nativeScanTimeout = setTimeout(async () => {
       if (request !== photoRequest || !view['scan-dialog'].open) return;
       view.camera.disabled = false;
-      if (!recognizedVariant) showRecognition(request, await identifyVariant(shot, ''));
+      if (recognizedVariant) return;
+      const variant = await identifyVariant(shot, '');
+      if (!recognizedVariant) showRecognition(request, variant);
     }, 8500);
     try {
       nativeCamera.analyze(request, shot.toDataURL('image/jpeg', .94));
@@ -344,7 +349,9 @@ async function takePhoto() {
       view.camera.disabled = false;
     }
   }
-  showRecognition(request, await identifyVariant(shot));
+  const barcode = await identifyBarcode(shot).catch(() => '');
+  if (request !== photoRequest) return;
+  showRecognition(request, barcode || await identifyVariant(shot));
 }
 
 function showRecognition(request, suggestion, barcode) {
@@ -357,7 +364,7 @@ function showRecognition(request, suggestion, barcode) {
   } else {
     message(view['scan-status'], barcode
       ? `Li o código ${barcode}, mas não encontrei a variante. Tente fotografar o rótulo de frente.`
-      : 'Não consegui identificar a lata. Tire outra foto mostrando o código de barras ou o nome da variante.');
+      : 'Não consegui identificar a lata. Mostre o nome da variante (como ZERO ULTRA na borda da lata branca) ou vire a lata para o código de barras.');
   }
 }
 
@@ -381,12 +388,7 @@ async function identifyNativeCapture(event) {
   if (recognizedVariant) return;
   if (stage !== 'result') return;
 
-  let variant = '';
-  if (value) {
-    barcodesTask ??= fetch('./barcodes.json').then(response => response.ok ? response.json() : {}).catch(() => ({}));
-    const barcodes = await barcodesTask;
-    variant = Object.hasOwn(barcodes, value) ? barcodes[value] : '';
-  }
+  let variant = value ? await lookupBarcode(value).catch(() => '') : '';
   if (!variant && id === photoRequest) {
     const preview = view['photo-preview'];
     try {

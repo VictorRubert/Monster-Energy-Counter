@@ -16,7 +16,7 @@ Sirva a pasta com `python3 -m http.server 3000` para testar em `http://localhost
 
 ## Reconhecimento
 
-No Android, ZXing lê códigos EAN-13 e UPC-A, consultados em uma tabela local de embalagens. O modelo de leitura latina do ML Kit vem integrado ao APK e pesquisa o nome do rótulo quando o código não identifica a variante. Quando a leitura é inconclusiva, o MobileNet V1 compara o quadro com as referências do catálogo. A versão web usa MobileNet e Tesseract. O app processa a foto em memória. Apenas o registro da variante, da conta e do horário vai para o placar.
+No Android e no navegador, ZXing lê códigos EAN-13 e UPC-A, consultados em uma tabela local de embalagens. O APK usa ML Kit para ler o rótulo e recorre ao Tesseract se o nome continuar inconclusivo. No navegador, o Tesseract lê o quadro e as faixas do rótulo. O MobileNet V1 compara a imagem com as referências do catálogo quando o texto não identifica a variante. O app processa a foto em memória. Apenas o registro da variante, da conta e do horário vai para o placar.
 
 - [Referências de embalagem e marca da Monster Energy](https://www.monsterenergy.com/pt-br/energy-drinks/)
 - [Códigos nas fichas da Pipeline Punch](https://www.zaffari.com.br/energetico-monster-energy-juice-pipeline-punch-lata-473ml-1112461/p), [Ultra White](https://www.zaffari.com.br/energetico-monster-energy-ultra-sem-acucar-lata-473ml-1049216/p) e [Strawberry Dreams](https://www.bistek.com.br/energetico-monster-473ml-ultstrawberry-4001531/p)

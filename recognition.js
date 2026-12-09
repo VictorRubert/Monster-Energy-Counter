@@ -1,10 +1,13 @@
-import { suggestFromText } from './catalog.js';
+import { normalizeLabel, suggestFromText, variants } from './catalog.js';
 
 const assets = new URL('./vendor/vision/', import.meta.url);
 const ocrAssets = new URL('./vendor/ocr/', import.meta.url);
 const frameWidth = 224;
 let visionTask;
 let ocrTask;
+let textWorker;
+let textQueue = Promise.resolve();
+let barcodeTask;
 const androidReader = window.MonsterTextRecognition;
 const pendingText = new Map();
 let nextTextRequest = 0;
@@ -22,7 +25,14 @@ if (androidReader) {
 
 let ocrWarmed = false;
 export function prepareRecognition() {
-  if (!androidReader || ocrWarmed) return;
+  if (ocrWarmed) return;
+  if (!androidReader && !window.MonsterCamera) {
+    getTextWorker().catch(() => {});
+    loadBarcodes().catch(() => {});
+    ocrWarmed = true;
+    return;
+  }
+  if (!androidReader) return;
   try {
     androidReader.postMessage('warmup');
     ocrWarmed = true;
@@ -60,6 +70,71 @@ function loadClassicScript(url, name) {
     };
     document.head.append(script);
   });
+}
+
+function loadBarcodes() {
+  barcodeTask ??= Promise.all([
+    window.ZXing ?? loadClassicScript(new URL('./vendor/zxing/zxing.min.js', import.meta.url), 'ZXing'),
+    loadBarcodeCatalog(),
+  ]).catch(error => { barcodeTask = null; throw error; });
+  return barcodeTask;
+}
+
+export async function lookupBarcode(code) {
+  return barcodeVariant(await loadBarcodeCatalog(), code);
+}
+
+let barcodeCatalog;
+function loadBarcodeCatalog() {
+  barcodeCatalog ??= fetch(new URL('./barcodes.json', import.meta.url)).then(response => {
+    if (!response.ok) throw new Error('Códigos de barras indisponíveis.');
+    return response.json();
+  }).catch(error => { barcodeCatalog = null; throw error; });
+  return barcodeCatalog;
+}
+
+function barcodeVariant(catalog, code) {
+  const id = catalog[code.padStart(13, '0')];
+  return Object.hasOwn(variants, id) ? id : '';
+}
+
+export async function identifyBarcode(frame) {
+  const [zxing, catalog] = await loadBarcodes();
+  const reader = new zxing.MultiFormatReader();
+  const hints = new Map([
+    [zxing.DecodeHintType.POSSIBLE_FORMATS, [zxing.BarcodeFormat.EAN_13, zxing.BarcodeFormat.UPC_A]],
+    [zxing.DecodeHintType.TRY_HARDER, true],
+  ]);
+  reader.setHints(hints);
+  const sample = document.createElement('canvas');
+  const scale = Math.min(1, 1100 / Math.max(frame.width, frame.height));
+  const width = Math.max(1, Math.round(frame.width * scale));
+  const height = Math.max(1, Math.round(frame.height * scale));
+  for (const rotated of [false, true]) {
+    sample.width = rotated ? height : width;
+    sample.height = rotated ? width : height;
+    const context = sample.getContext('2d', { willReadFrequently: true });
+    if (rotated) {
+      context.translate(height, 0);
+      context.rotate(Math.PI / 2);
+    }
+    context.drawImage(frame, 0, 0, width, height);
+    const { data } = context.getImageData(0, 0, sample.width, sample.height);
+    const gray = new Uint8ClampedArray(data.length / 4);
+    for (let index = 0; index < gray.length; index++) {
+      const pixel = index * 4;
+      gray[index] = (data[pixel] + 2 * data[pixel + 1] + data[pixel + 2]) / 4;
+    }
+    const source = new zxing.RGBLuminanceSource(gray, sample.width, sample.height);
+    try {
+      const code = reader.decodeWithState(new zxing.BinaryBitmap(new zxing.HybridBinarizer(source))).getText();
+      const variant = barcodeVariant(catalog, code);
+      if (variant) return variant;
+    } catch {
+      // Try the other orientation if the decoder did not find a barcode.
+    }
+  }
+  return '';
 }
 
 async function loadVision() {
@@ -142,7 +217,7 @@ export async function visualMatches(frame) {
 function labelCrop(frame, start, end, angle = 0) {
   const top = Math.round(frame.height * start);
   const height = Math.round(frame.height * end) - top;
-  const scale = Math.max(1, 640 / frame.width);
+  const scale = Math.min(900 / frame.width, 1400 / height, Math.max(1, 720 / frame.width));
   const crop = document.createElement('canvas');
   crop.width = Math.round(frame.width * scale);
   crop.height = Math.round(height * scale);
@@ -156,7 +231,7 @@ function labelCrop(frame, start, end, angle = 0) {
   return crop;
 }
 
-async function readBrowserText(frame) {
+async function createTextWorker() {
   ocrTask ??= (window.Tesseract
     ? Promise.resolve(window.Tesseract)
     : loadClassicScript(new URL('tesseract.min.js', ocrAssets), 'Tesseract'))
@@ -168,44 +243,77 @@ async function readBrowserText(frame) {
     langPath: ocrAssets.href,
     workerBlobURL: false,
   });
-  try {
-    await worker.setParameters({ tessedit_pageseg_mode: '11' });
-    const { data } = await worker.recognize(frame);
-    const label = suggestFromText(data.text);
-    if (label) return label;
-    // Read the text near the lid independently of the large lettering on the body.
-    for (const [start, end, angle] of [[.03, .48, 0], [.06, .52, .10], [.4, 1, 0]]) {
-      const result = await worker.recognize(labelCrop(frame, start, end, angle));
-      const variant = suggestFromText(result.data.text);
-      if (variant) return variant;
+  await worker.setParameters({ tessedit_pageseg_mode: '11' });
+  return worker;
+}
+
+function getTextWorker() {
+  textWorker ??= createTextWorker().catch(error => { textWorker = null; throw error; });
+  return textWorker;
+}
+
+function readBrowserText(frame, existingText) {
+  const read = textQueue.then(async () => {
+    const worker = await getTextWorker();
+    const readings = [existingText];
+    try {
+      for (const image of [frame, [0, .55, 0], [.40, 1, 0], [0, .52, .11]]) {
+        const { data } = await worker.recognize(Array.isArray(image) ? labelCrop(frame, ...image) : image);
+        readings.push(data.text);
+        const text = readings.join('\n');
+        const variant = suggestFromText(text);
+        if (variant && variant !== 'zero-sugar') return text;
+      }
+      return readings.join('\n');
+    } catch {
+      textWorker = null;
+      await worker.terminate().catch(() => {});
+      return readings.join('\n');
     }
-    return '';
-  } finally {
-    await worker.terminate().catch(() => {});
+  });
+  textQueue = read.catch(() => {});
+  return read;
+}
+
+function hasSilverLabel(frame, text) {
+  const label = normalizeLabel(text);
+  if (!/\b(?:monster|ultra)\b/.test(label)) return false;
+  const sample = document.createElement('canvas');
+  sample.width = sample.height = 24;
+  const context = sample.getContext('2d');
+  context.drawImage(frame, frame.width * .28, frame.height * .30, frame.width * .44, frame.height * .46,
+    0, 0, sample.width, sample.height);
+  const { data } = context.getImageData(0, 0, sample.width, sample.height);
+  let light = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+    const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+    if (lo >= 135 && hi - lo <= 44) light++;
   }
+  return light >= sample.width * sample.height * .58;
 }
 
 export async function identifyVariant(frame, capturedText) {
   const fromNativeCamera = capturedText !== undefined;
-  let nativeLabel = fromNativeCamera && capturedText ? suggestFromText(capturedText) : '';
-  if (nativeLabel && nativeLabel !== 'zero-sugar') return nativeLabel;
+  let text = capturedText ?? '';
+  let label = suggestFromText(text);
+  if (label && label !== 'zero-sugar') return label;
   if (androidReader && !fromNativeCamera) {
-    const first = await readAndroidFrame(frame);
-    const label = first && suggestFromText(first);
+    text = await readAndroidFrame(frame) ?? '';
+    label = suggestFromText(text);
     if (label && label !== 'zero-sugar') return label;
-    nativeLabel = label || '';
-    if (first !== null) {
-      const upper = await readAndroidFrame(labelCrop(frame, .02, .62), 2200);
-      const specific = upper && suggestFromText(upper);
-      if (specific && specific !== 'zero-sugar') return specific;
-    }
   }
+  text = await readBrowserText(frame, text).catch(() => text);
+  label = suggestFromText(text);
+  if (label && label !== 'zero-sugar') return label;
 
   const matches = await visualMatches(frame).catch(() => []);
   const [best, next] = matches;
   const regular = id => id === 'original' || id === 'energy-269ml';
   const visual = best && next && best.score >= .90 && best.score - next.score >= .030 ? best.id : '';
   if (visual && !regular(visual)) return visual;
+  if (best?.id === 'ultra-white' && next && best.score >= .86 && best.score - next.score >= .018
+      && hasSilverLabel(frame, text)) return best.id;
 
   // Reduce background around the guided capture. Accept only an agreeing result.
   if (best && next && !regular(best.id) && best.score >= .865 && best.score - next.score >= .012) {
@@ -236,15 +344,5 @@ export async function identifyVariant(frame, capturedText) {
     }
   }
 
-  // When native OCR is available, use its result and the visual match only.
-  const label = androidReader || fromNativeCamera ? nativeLabel : await readBrowserText(frame).catch(() => '');
-  if (!label) return '';
-  // "Pipeline" is a distinctive flavor name, even when the framing obscures "Punch".
-  if (label === 'pipeline') return label;
-  // The 269 ml and regular Original use almost the same artwork. Require label evidence.
-  if (best && best.score >= .84 && best.id !== label && !(regular(best.id) && regular(label))) {
-    const labelScore = matches.find(match => match.id === label)?.score ?? 0;
-    if (best.score - labelScore > .07) return '';
-  }
-  return label;
+  return label === 'zero-sugar' && best?.id === label && best.score >= .88 ? label : '';
 }
