@@ -52,4 +52,4 @@ Aplique `sector-account.sql` no SQL Editor do Supabase. Libere o administrador a
 
 Publique `supabase/functions/create-sector-user/index.ts` como Edge Function `create-sector-user`. A configuração do CLI está em `supabase/config.toml`. Se publicar pelo painel, desative a verificação JWT legada da função. O código valida o token com Supabase Auth e verifica a permissão de administrador no banco antes de criar qualquer conta. A chave de serviço usada pela função vem do ambiente do Supabase.
 
-Na área **Minha conta**, os membros podem trocar a senha e a foto. O administrador também pode criar contas comuns com senha inicial. A foto redimensionada fica na tabela de membros e cada pessoa pode ler e salvar sua própria foto.
+Na área **Minha conta**, os membros podem trocar a senha e a foto. O administrador também pode criar contas comuns com senha inicial. A foto redimensionada fica na tabela de membros, e cada pessoa pode alterar a própria foto. Aplique `sector-ranking-avatars.sql` depois de `sector-account.sql` para que membros ativos possam ver as fotos dos demais membros ativos no ranking.

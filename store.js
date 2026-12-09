@@ -193,8 +193,14 @@ export async function cloudStore(config) {
       const { error } = await client.auth.signOut({ scope: 'local' });
       if (error) throw error;
     },
-    async leaderboard(month) {
-      const { data, error } = await client.rpc('monster_leaderboard', { period: month ? `${month}-01` : null });
+    async leaderboard(month, withAvatars = true) {
+      const params = { period: month ? `${month}-01` : null };
+      if (withAvatars) {
+        const { data, error } = await client.rpc('monster_leaderboard_with_avatars', params);
+        if (!error) return data;
+        if (error.code !== 'PGRST202') throw error;
+      }
+      const { data, error } = await client.rpc('monster_leaderboard', params);
       if (error) throw error;
       return data;
     },

@@ -143,6 +143,7 @@ tbody tr:first-child .rank-cell { color: var(--ice); }
 .person { display: flex; align-items: center; gap: 9px; font-size: .87rem; font-weight: 650; }
 .person-name { overflow-wrap: anywhere; }
 .avatar { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border: 1px solid #424b57; border-radius: 50%; background: #272e38; color: #e5edf5; font-size: .62rem; font-weight: 750; }
+.avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .winner { margin: 0 22px 14px; padding: 11px 13px; border: 1px solid #425563; border-radius: 6px; color: var(--ice); background: #202d37; font-size: .85rem; overflow-wrap: anywhere; }
 .empty { margin: 0; padding: 18px 22px; color: var(--muted); font-size: .9rem; }
 .locked { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 28px; margin-block: 30px; }

@@ -84,13 +84,31 @@ function rankRows(rows) {
   });
 }
 
+function initials(name) {
+  return name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]).join('').toLocaleUpperCase('pt-BR');
+}
+
+function isAvatar(image) {
+  return /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image ?? '');
+}
+
 function drawRows(rows) {
   const fragment = document.createDocumentFragment();
   for (const row of rows) {
     const node = view['score-row'].content.cloneNode(true);
     node.querySelector('tr').classList.toggle('mine', row.id === user.id);
     node.querySelector('.rank-cell').textContent = row.place ? `${row.place}º` : '—';
-    node.querySelector('.avatar').textContent = row.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]).join('').toUpperCase();
+    const badge = node.querySelector('.avatar');
+    const avatar = row.avatar ?? (row.id === user.id ? user.avatar : null);
+    if (isAvatar(avatar)) {
+      const photo = document.createElement('img');
+      photo.alt = '';
+      photo.addEventListener('error', () => { badge.textContent = initials(row.name); }, { once: true });
+      photo.src = avatar;
+      badge.append(photo);
+    } else {
+      badge.textContent = initials(row.name);
+    }
     node.querySelector('.person-name').textContent = row.name;
     node.querySelector('.you').hidden = row.id !== user.id;
     node.querySelector('.count-cell').textContent = number.format(row.total);
@@ -187,7 +205,7 @@ async function updateBoard() {
   }
   updateMetrics(month, current, request);
   try {
-    const activeRequest = store.leaderboard(null);
+    const activeRequest = store.leaderboard(null, month === current);
     const [active, selected] = await Promise.all([activeRequest, month === current ? activeRequest : store.leaderboard(month)]);
     if (request !== boardRequest) return;
     const activeRows = rankRows(active);
@@ -407,7 +425,7 @@ window.addEventListener('storage', event => {
 view['start-login'].addEventListener('click', openLogin);
 function showAvatar(image) {
   const preview = view['account-avatar'];
-  preview.hidden = !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image ?? '');
+  preview.hidden = !isAvatar(image);
   view['profile-initials'].hidden = !preview.hidden;
   if (preview.hidden) preview.removeAttribute('src');
   else preview.src = image;
@@ -416,8 +434,7 @@ function showAvatar(image) {
 view['account-button'].addEventListener('click', () => {
   if (!user || demo) return;
   view['profile-display-name'].textContent = user.name;
-  view['profile-initials'].textContent = user.name.trim().split(/\s+/u).slice(0, 2)
-    .map(part => Array.from(part)[0]).join('').toLocaleUpperCase('pt-BR');
+  view['profile-initials'].textContent = initials(user.name);
   view['profile-role'].hidden = !user.is_admin;
   view['member-form'].hidden = !user.is_admin;
   const changePhoto = view['change-photo'];
@@ -508,6 +525,7 @@ async function saveProfilePhoto(profile, file) {
   if (user === profile) {
     profile.avatar = encoded;
     showAvatar(encoded);
+    updateBoard();
   }
 }
 
