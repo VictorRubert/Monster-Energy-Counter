@@ -306,9 +306,47 @@ async function startCamera() {
   }
 }
 
+function centerCapture(source, sourceWidth, sourceHeight, width, height) {
+  const scale = Math.min(1, 1600 / Math.max(width, height));
+  const shot = document.createElement('canvas');
+  shot.width = Math.round(width * scale);
+  shot.height = Math.round(height * scale);
+  shot.getContext('2d').drawImage(source, (sourceWidth - width) / 2, (sourceHeight - height) / 2,
+    width, height, 0, 0, shot.width, shot.height);
+  return shot;
+}
+
+async function browserStill(track, sourceWidth, sourceHeight, width, height, wideWidth) {
+  if (typeof window.ImageCapture !== 'function') return null;
+  let timer;
+  try {
+    const camera = new window.ImageCapture(track);
+    const picture = await Promise.race([
+      camera.takePhoto(),
+      new Promise(resolve => { timer = setTimeout(resolve, 1200); }),
+    ]);
+    if (!picture) return null;
+    const bitmap = await createImageBitmap(picture);
+    try {
+      const scale = Math.min(bitmap.width / sourceWidth, bitmap.height / sourceHeight);
+      if (scale < 1) return null;
+      return {
+        main: centerCapture(bitmap, bitmap.width, bitmap.height, width * scale, height * scale),
+        wide: centerCapture(bitmap, bitmap.width, bitmap.height, wideWidth * scale, height * scale),
+      };
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function takePhoto() {
   const video = view['camera-preview'];
-  if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  if (!cameraStream || view['take-photo'].disabled || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
 
   const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
   const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight);
@@ -316,17 +354,20 @@ async function takePhoto() {
   const width = clientWidth * (nativeCamera ? .62 : .74) / scale;
   const height = clientHeight * .94 / scale;
   if (!width || !height) return;
-  const outputScale = Math.min(1, 1440 / height);
-  const shot = document.createElement('canvas');
-  shot.width = Math.round(width * outputScale);
-  shot.height = Math.round(height * outputScale);
-  shot.getContext('2d').drawImage(video, (videoWidth - width) / 2, (videoHeight - height) / 2,
-    width, height, 0, 0, shot.width, shot.height);
+  const request = ++photoRequest;
+  const videoShot = centerCapture(video, videoWidth, videoHeight, width, height);
+  const wideWidth = clientWidth / scale;
+  const videoWide = nativeCamera ? null : centerCapture(video, videoWidth, videoHeight, wideWidth, height);
+  view['take-photo'].disabled = true;
+  message(view['scan-status'], 'Capturando a foto…');
+  const still = nativeCamera ? null : await browserStill(cameraStream.getVideoTracks()[0], videoWidth, videoHeight, width, height, wideWidth);
+  view['take-photo'].disabled = false;
+  if (request !== photoRequest || !view['scan-dialog'].open) return;
+  const shot = still?.main ?? videoShot;
   const preview = view['photo-preview'];
   preview.src = shot.toDataURL('image/jpeg', .85);
   preview.hidden = false;
 
-  const request = ++photoRequest;
   stopCamera();
   view.camera.hidden = false;
   view.camera.textContent = 'Tirar outra foto';
@@ -349,7 +390,8 @@ async function takePhoto() {
       view.camera.disabled = false;
     }
   }
-  const barcode = await identifyBarcode(shot).catch(() => '');
+  const wideFrames = [still?.wide, videoWide].filter(Boolean);
+  const barcode = await identifyBarcode(shot, ...wideFrames).catch(() => '');
   if (request !== photoRequest) return;
   const variant = barcode || await identifyVariant(shot);
   if (request !== photoRequest) return;

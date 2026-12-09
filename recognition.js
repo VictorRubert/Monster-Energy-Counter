@@ -8,6 +8,7 @@ let ocrTask;
 let textWorker;
 let textQueue = Promise.resolve();
 let barcodeTask;
+let wasmBarcodeTask;
 const androidReader = window.MonsterTextRecognition;
 const pendingText = new Map();
 let nextTextRequest = 0;
@@ -29,6 +30,7 @@ export function prepareRecognition() {
   if (!androidReader && !window.MonsterCamera) {
     getTextWorker().catch(() => {});
     loadBarcodes().catch(() => {});
+    loadWasmBarcode().catch(() => {});
     ocrWarmed = true;
     return;
   }
@@ -98,7 +100,38 @@ function barcodeVariant(catalog, code) {
   return Object.hasOwn(variants, id) ? id : '';
 }
 
-export async function identifyBarcode(frame) {
+function loadWasmBarcode() {
+  const root = new URL('./vendor/zxing-wasm/', import.meta.url);
+  wasmBarcodeTask ??= (async () => {
+    const reader = window.ZXingWASM ?? await loadClassicScript(new URL('reader.js', root), 'ZXingWASM');
+    await reader.prepareZXingModule({
+      overrides: { locateFile: name => new URL(name, root).href },
+      fireImmediately: true,
+    });
+    return reader;
+  })().catch(error => { wasmBarcodeTask = null; throw error; });
+  return wasmBarcodeTask;
+}
+
+async function readWasmBarcode(frames) {
+  const [reader, catalog] = await Promise.all([loadWasmBarcode(), loadBarcodeCatalog()]);
+  const options = { formats: ['EAN13', 'UPCA'], minLineCount: 1, maxNumberOfSymbols: 4 };
+  const matches = new Set();
+  for (const frame of frames) {
+    const pixels = frame.getContext('2d').getImageData(0, 0, frame.width, frame.height);
+    const codes = await reader.readBarcodes(pixels, options);
+    for (const code of codes) {
+      const variant = barcodeVariant(catalog, code.text);
+      if (variant) matches.add(variant);
+    }
+    if (matches.size) return matches.size === 1 ? matches.values().next().value : '';
+  }
+  return '';
+}
+
+export async function identifyBarcode(frame, ...alternateFrames) {
+  const decoded = await readWasmBarcode([frame, ...alternateFrames]).catch(() => '');
+  if (decoded) return decoded;
   const [zxing, catalog] = await loadBarcodes();
   const reader = new zxing.MultiFormatReader();
   const hints = new Map([
@@ -214,7 +247,7 @@ export async function visualMatches(frame) {
   })).sort((a, b) => b.score - a.score);
 }
 
-function labelCrop(frame, start, end, angle = 0) {
+function labelCrop(frame, start, end, angle = 0, filter = 'grayscale(1) contrast(1.55)') {
   const top = Math.round(frame.height * start);
   const height = Math.round(frame.height * end) - top;
   const scale = Math.min(900 / frame.width, 1400 / height, Math.max(1, 720 / frame.width));
@@ -226,7 +259,7 @@ function labelCrop(frame, start, end, angle = 0) {
   context.fillRect(0, 0, crop.width, crop.height);
   context.translate(crop.width / 2, crop.height / 2);
   context.rotate(angle);
-  context.filter = 'grayscale(1) contrast(1.55)';
+  context.filter = filter;
   context.drawImage(frame, 0, top, frame.width, height, -crop.width / 2, -crop.height / 2, crop.width, crop.height);
   return crop;
 }
@@ -270,7 +303,7 @@ function useTextWorker(action) {
 function readBrowserText(frame, existingText) {
   return useTextWorker(async worker => {
     const readings = [existingText];
-    for (const image of [frame, [0, .55, 0], [.40, 1, 0], [0, .52, .11]]) {
+    for (const image of [frame, [0, .55, 0], [.40, 1, 0, 'grayscale(1) brightness(1.30) contrast(1.3)'], [0, .52, .11]]) {
       const { data } = await worker.recognize(Array.isArray(image) ? labelCrop(frame, ...image) : image);
       readings.push(data.text);
       const text = readings.join('\n');
@@ -372,7 +405,7 @@ export async function identifyVariant(frame, capturedText) {
   label = suggestFromText(text);
   if (label && label !== 'zero-sugar') return label;
   const normalized = normalizeLabel(text);
-  const whiteLabel = /\bm[o0]nst[e3]r\b/.test(normalized) && /\bultra\b/.test(normalized)
+  const whiteLabel = /\b(?:m[o0]nst[e3]r|energy)\b/.test(normalized) && /\bultra\b/.test(normalized)
     && !/\b(?:paradise|sunrise|gold|black|blue|red|fantasy|ruby|rosa|violet|watermelon|fiesta|peachy|strawberry|vice|guava)\b/.test(normalized);
   if (whiteLabel && hasSilverLabel(frame, 112, .68)) return 'ultra-white';
 
