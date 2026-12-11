@@ -43,12 +43,15 @@ svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-widt
   object-fit: contain; filter: drop-shadow(0 0 24px #76e01b70);
   animation: logo-pulse 1.4s ease-in-out infinite alternate;
 }
+.app-screen { visibility: hidden; }
+.app-screen.is-ready { visibility: visible; animation: reveal-app .48s ease-out both; }
+@keyframes reveal-app { from { opacity: 0; } to { opacity: 1; } }
 @keyframes logo-pulse {
   from { opacity: .36; transform: scale(.91); }
   to { opacity: 1; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .boot-screen img { animation: none; }
+  .boot-screen img, .app-screen.is-ready { animation: none; }
 }
 
 .topbar { border-bottom: 1px solid var(--line); background: #080b08; }
@@ -124,8 +127,9 @@ h1, h2 { margin: 0; font-family: var(--display); font-weight: 800; line-height: 
 h2 { font-size: 2rem; text-transform: uppercase; }
 .ranking-title p { margin: 5px 0 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
 input, select { width: 100%; background: #0b100a; color: var(--text); border: 1px solid #3a4833; border-radius: 6px; padding: 10px 11px; min-height: 43px; }
-.month-label { max-width: 51%; }
-.month-label input { font-size: .8rem; min-width: 0; }
+.ranking-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.ranking-filters input, .ranking-filters select { font-size: .8rem; min-width: 0; }
+#ranking-year { width: 6.1rem; }
 table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 thead { background: #181d16; color: #aeb8a8; }
 th { font-size: .65rem; text-transform: uppercase; letter-spacing: .095em; }
@@ -195,7 +199,8 @@ dialog::backdrop { background: #050608c9; backdrop-filter: blur(4px); }
   .ranking-title { padding: 12px 10px; }
   h2 { font-size: 1.62rem; }
   .ranking-title p { font-size: .73rem; }
-  .month-label input { padding-inline: 6px; font-size: .72rem; }
+  .ranking-filters input, .ranking-filters select { padding-inline: 6px; font-size: .72rem; }
+  .ranking > .ranking-title { flex-wrap: wrap; }
   th, td { padding-inline: 10px; }
   th:first-child { width: 64px; }
   th:last-child, .count-cell { width: 55px; }

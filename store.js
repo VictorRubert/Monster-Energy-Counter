@@ -12,6 +12,20 @@ export function monthTitle(month) {
     .format(new Date(`${month}-01T12:00:00Z`));
 }
 
+export async function annualLeaderboard(store, year, current) {
+  const monthCount = year === current.slice(0, 4) ? Number(current.slice(5)) : 12;
+  const months = Array.from({ length: monthCount }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`);
+  const reports = await Promise.all(months.map((month, index) => store.leaderboard(month, index === monthCount - 1)));
+  const people = new Map();
+  for (const rows of reports) {
+    for (const row of rows) {
+      const previous = people.get(row.id);
+      people.set(row.id, { ...row, total: (previous?.total ?? 0) + Number(row.total) });
+    }
+  }
+  return [...people.values()];
+}
+
 function previousMonth(key) {
   const [year, month] = key.split('-').map(Number);
   return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);

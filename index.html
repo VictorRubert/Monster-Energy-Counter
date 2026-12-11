@@ -16,6 +16,7 @@
     <img src="./assets/monster-mark.png" alt="" width="90" height="110">
     <span class="sr-only">Carregando Contador de Monster</span>
   </div>
+  <div id="app-screen" class="app-screen" inert>
   <header class="topbar">
     <div class="shell topline">
       <a class="brand" href="./">
@@ -53,7 +54,7 @@
           <img class="hero-can can-original" src="./assets/vision/original.webp" width="148" height="370" alt="">
         </div>
       </section>
-      <section class="stats" aria-label="Resumo do mês">
+      <section id="ranking-summary" class="stats" aria-label="Resumo do mês">
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l2 4v13l-2 1H8l-2-1V7zM6 7h12M6 17h12"/></svg></span><div><span class="stat-label">Minhas latas</span><strong id="my-total">—</strong></div></div>
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V11h5v9m0 0V5h8v15m0 0v-7h5v7z"/></svg></span><div><span class="stat-label">Minha posição</span><strong id="my-rank">—</strong></div></div>
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4M16 3a4 4 0 0 1 0 8"/><circle cx="8" cy="7" r="4"/></svg></span><div><span class="stat-label">Total do setor</span><strong id="team-total">—</strong></div></div>
@@ -61,7 +62,11 @@
       <section class="ranking" aria-labelledby="ranking-heading">
         <div class="ranking-title">
           <div><h2 id="ranking-heading">Ranking mensal</h2><p id="ranking-description"></p></div>
-          <label class="month-label"><span class="sr-only">Mês do ranking</span><input id="month" type="month" placeholder="AAAA-MM" required></label>
+          <div class="ranking-filters">
+            <label><span class="sr-only">Período do ranking</span><select id="ranking-period"><option value="month">Mês</option><option value="year">Ano</option></select></label>
+            <label id="month-field"><span class="sr-only">Mês do ranking</span><input id="month" type="month" placeholder="AAAA-MM" required></label>
+            <label id="year-field" hidden><span class="sr-only">Ano do ranking</span><input id="ranking-year" type="number" min="1" step="1" inputmode="numeric" required></label>
+          </div>
         </div>
         <p id="winner" class="winner" hidden></p>
         <p id="board-message" class="empty" role="status" hidden></p>
@@ -71,7 +76,7 @@
         </table>
       </section>
       <section class="ranking sector-metrics" aria-labelledby="metrics-heading">
-        <div class="ranking-title"><div><h2 id="metrics-heading">Métricas do setor</h2><p id="metrics-period"></p></div></div>
+        <div class="ranking-title"><div><h2 id="metrics-heading">Métricas do mês</h2><p id="metrics-period"></p></div></div>
         <p id="metrics-status" class="empty" role="status">Carregando as métricas…</p>
         <div id="metrics-content" hidden>
           <dl class="metrics-totals">
@@ -89,6 +94,7 @@
   </main>
   <footer class="shell footer"><span>Horário de Brasília</span></footer>
   <div id="toast" class="toast" role="status" hidden></div>
+  </div>
   <dialog id="scan-dialog" aria-labelledby="scan-title">
     <div class="dialog-header"><h2 id="scan-title">Registrar lata</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
     <form id="scan-form">

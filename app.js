@@ -1,14 +1,14 @@
 import { config } from './config.js';
 import { variants, suggestFromText } from './catalog.js';
 import { identifyBarcode, identifyVariant, lookupBarcode, prepareRecognition, readPrintedBarcode } from './recognition.js';
-import { cloudStore, demoStore, monthKey, monthTitle } from './store.js';
+import { annualLeaderboard, cloudStore, demoStore, monthKey, monthTitle } from './store.js';
 
 const view = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 const demo = !config.supabaseUrl && !config.supabaseKey;
 let store;
 let user;
 let boardRequest = 0;
-let renderedMonth;
+let renderedPeriod;
 let photoRequest = 0;
 let cameraStream;
 let recognizedVariant = '';
@@ -37,6 +37,20 @@ function notify(value) {
   toastTimer = setTimeout(() => message(view.toast, ''), 4800);
 }
 
+function startLoading() {
+  view['app-screen'].inert = true;
+  view['app-screen'].classList.remove('is-ready');
+  view['boot-screen'].hidden = false;
+}
+
+async function revealScreen() {
+  const images = [...view['app-screen'].querySelectorAll('img')].filter(image => !image.closest('[hidden]'));
+  await Promise.allSettled([document.fonts.ready, ...images.map(image => image.decode())]);
+  view['app-screen'].inert = false;
+  view['app-screen'].classList.add('is-ready');
+  view['boot-screen'].hidden = true;
+}
+
 function setSession(profile) {
   user = profile;
   view.dashboard.hidden = !user;
@@ -47,10 +61,10 @@ function setSession(profile) {
   view['auth-button'].hidden = !user;
   view['account-button'].hidden = !user || demo;
   view['auth-button'].textContent = 'Sair';
-  if (user) updateBoard();
+  if (user) return updateBoard();
   else {
     boardRequest++;
-    renderedMonth = null;
+    renderedPeriod = null;
     view.scores.replaceChildren();
     view['score-table'].hidden = true;
     view['metrics-content'].hidden = true;
@@ -75,7 +89,10 @@ function updatePeriod() {
   if (!view.month.value || view.month.value === lastMaximum && current !== lastMaximum) {
     view.month.value = current;
   }
-  view['hero-month'].textContent = monthTitle(current);
+  const year = current.slice(0, 4);
+  const yearInput = view['ranking-year'];
+  if (!yearInput.max) yearInput.value = year;
+  yearInput.max = year;
   return current;
 }
 
@@ -188,29 +205,45 @@ async function updateBoard() {
   if (!user) return;
   const request = ++boardRequest;
   const current = updatePeriod();
+  const annual = view['ranking-period'].value === 'year';
+  const currentYear = current.slice(0, 4);
   const month = view.month.value;
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '0001-01' || month > current) {
-    renderedMonth = null;
+  const year = view['ranking-year'].value.padStart(4, '0');
+  const valid = annual ? /^\d{4}$/.test(year) && year >= '0001' && year <= currentYear
+    : /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= '0001-01' && month <= current;
+  const period = annual ? year : month;
+  view['month-field'].hidden = annual;
+  view['year-field'].hidden = !annual;
+  view['ranking-heading'].textContent = annual ? 'Ranking anual' : 'Ranking mensal';
+  view['ranking-summary'].setAttribute('aria-label', annual ? 'Resumo do ano' : 'Resumo do mês');
+  view['hero-month'].textContent = annual && valid ? `Ano ${Number(year)}` : monthTitle(current);
+  if (!valid) {
+    renderedPeriod = null;
     message(view['ranking-description'], '');
-    message(view['board-message'], 'Escolha um mês até o atual (AAAA-MM).');
+    message(view['board-message'], annual ? `Escolha um ano até ${currentYear}.` : 'Escolha um mês até o atual (AAAA-MM).');
     view['score-table'].hidden = true;
     message(view.winner, '');
+    if (annual) {
+      for (const id of ['my-total', 'my-rank', 'team-total']) view[id].textContent = '—';
+      return updateMetrics(current, current, request);
+    }
     view['metrics-content'].hidden = true;
     message(view['metrics-period'], '');
     message(view['metrics-status'], 'Selecione um mês válido no ranking.');
     return;
   }
-  if (month !== renderedMonth) {
-    renderedMonth = null;
-    message(view['ranking-description'], monthTitle(month));
+  if (period !== renderedPeriod) {
+    renderedPeriod = null;
+    message(view['ranking-description'], annual ? String(Number(year)) : monthTitle(month));
     message(view['board-message'], 'Carregando o placar…');
     message(view.winner, '');
     view['score-table'].hidden = true;
   }
-  updateMetrics(month, current, request);
+  const metricsRequest = updateMetrics(annual ? current : month, current, request);
   try {
-    const activeRequest = store.leaderboard(null, month === current);
-    const [active, selected] = await Promise.all([activeRequest, month === current ? activeRequest : store.leaderboard(month)]);
+    const activeRequest = annual ? annualLeaderboard(store, year, current) : store.leaderboard(null, month === current);
+    const selectedRequest = annual || month === current ? activeRequest : store.leaderboard(month);
+    const [active, selected] = await Promise.all([activeRequest, selectedRequest]);
     if (request !== boardRequest) return;
     const activeRows = rankRows(active);
     const self = activeRows.find(row => row.id === user.id);
@@ -220,17 +253,19 @@ async function updateBoard() {
     const rows = rankRows(selected);
     const leaders = rows.filter(row => row.place === 1);
     message(view.winner, '');
-    if (month < current && leaders.length) {
+    if (period < (annual ? currentYear : current) && leaders.length) {
       const winners = new Intl.ListFormat('pt-BR').format(leaders.map(row => row.name));
-      message(view.winner, leaders.length === 1 ? `Vencedor do mês: ${winners}` : `Empate em primeiro lugar: ${winners}`);
+      message(view.winner, leaders.length === 1 ? `Vencedor do ${annual ? 'ano' : 'mês'}: ${winners}` : `Empate em primeiro lugar: ${winners}`);
     }
     drawRows(leaders.length ? rows : []);
-    message(view['board-message'], leaders.length ? '' : 'Ainda não há latas registradas neste mês.');
-    renderedMonth = month;
+    message(view['board-message'], leaders.length ? '' : `Ainda não há latas registradas neste ${annual ? 'ano' : 'mês'}.`);
+    renderedPeriod = period;
   } catch (error) {
     if (request === boardRequest && !sessionRevoked(error)) {
-      message(view['board-message'], renderedMonth ? 'Não foi possível atualizar o placar.' : 'Não foi possível carregar o ranking. Tente novamente em instantes.');
+      message(view['board-message'], renderedPeriod ? 'Não foi possível atualizar o placar.' : 'Não foi possível carregar o ranking. Tente novamente em instantes.');
     }
+  } finally {
+    await metricsRequest;
   }
 }
 
@@ -512,12 +547,14 @@ function pauseCamera() {
   message(view['scan-status'], '');
 }
 
-view.month.addEventListener('change', updateBoard);
+for (const filter of [view.month, view['ranking-period'], view['ranking-year']]) {
+  filter.addEventListener('change', updateBoard);
+}
 window.addEventListener('focus', () => {
-  if (user && !document.hidden) updateBoard();
+  if (user && !document.hidden && view['boot-screen'].hidden) updateBoard();
 });
 setInterval(() => {
-  if (user && !document.hidden) updateBoard();
+  if (user && !document.hidden && view['boot-screen'].hidden) updateBoard();
 }, 60000);
 window.addEventListener('storage', event => {
   if (demo && user && event.key === 'contador-monster:demo:v1') updateBoard();
@@ -702,9 +739,14 @@ view['login-form'].addEventListener('submit', async event => {
   message(view['login-error'], '');
   try {
     const profile = await store.signIn(view.email.value.trim(), view.password.value);
-    setSession(profile);
     view['login-form'].reset();
     view['login-dialog'].close();
+    startLoading();
+    try {
+      await setSession(profile);
+    } finally {
+      await revealScreen();
+    }
   } catch (error) {
     message(view['login-error'], error instanceof Error ? error.message : 'Não foi possível entrar. Tente novamente.');
   } finally {
@@ -714,7 +756,7 @@ view['login-form'].addEventListener('submit', async event => {
 
 try {
   store = demo ? demoStore() : await cloudStore(config);
-  setSession(await store.user());
+  await setSession(await store.user());
   store.onSignOut?.(() => {
     if (user) setSession(null);
   });
@@ -723,5 +765,5 @@ try {
   view.locked.querySelector('p').textContent = 'Não foi possível conectar ao serviço de login. Reabra a página para tentar novamente.';
   view['start-login'].hidden = true;
 } finally {
-  view['boot-screen'].hidden = true;
+  await revealScreen();
 }
