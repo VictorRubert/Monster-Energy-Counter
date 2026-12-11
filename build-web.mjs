@@ -16,7 +16,8 @@ if (!/^sb_publishable_[\w-]+$/.test(supabaseKey ?? '')) {
 }
 await mkdir('dist/assets', { recursive: true });
 for (const path of ['index.html', 'styles.css', 'app.js', 'catalog.js', 'recognition.js', 'store.js',
-  'barcodes.json', 'assets/ultra-white.webp', 'vendor']) {
+  'barcodes.json', 'assets/ultra-white.webp', 'assets/monster-mark.png', 'assets/vision/original.webp',
+  'assets/vision/pipeline.webp', 'vendor']) {
   await cp(path, `dist/${path}`, { recursive: path === 'vendor' });
 }
 await writeFile('dist/config.js', `export const config = ${JSON.stringify({ supabaseUrl: project.origin, supabaseKey })};\n`);

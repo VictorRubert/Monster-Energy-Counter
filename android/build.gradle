@@ -16,8 +16,8 @@ android {
         applicationId 'br.com.contadordemonster'
         minSdk 28
         targetSdk 35
-        versionCode 13
-        versionName '1.0.12'
+        versionCode 14
+        versionName '1.0.13'
     }
 
     sourceSets {
@@ -35,7 +35,8 @@ def stageAppAssets = tasks.register('stageAppAssets', Sync) {
     into('web') {
         from('..') {
             include 'index.html', 'styles.css', 'app.js', 'catalog.js', 'config.js',
-                'store.js', 'recognition.js', 'barcodes.json', 'assets/ultra-white.webp', 'vendor/**'
+                'store.js', 'recognition.js', 'barcodes.json', 'assets/ultra-white.webp', 'assets/monster-mark.png',
+                'assets/vision/original.webp', 'assets/vision/pipeline.webp', 'vendor/**'
         }
     }
 }

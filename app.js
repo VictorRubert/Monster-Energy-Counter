@@ -13,7 +13,10 @@ let photoRequest = 0;
 let cameraStream;
 let recognizedVariant = '';
 const nativeCamera = window.MonsterCamera;
+const androidApp = Boolean(nativeCamera || window.MonsterTextRecognition);
 let nativeScanTimeout;
+let failedScans = 0;
+let lastFailedScan = 0;
 
 let pendingSave;
 let saving = false;
@@ -38,6 +41,8 @@ function setSession(profile) {
   user = profile;
   view.dashboard.hidden = !user;
   view.locked.hidden = Boolean(user);
+  view['main-nav'].hidden = !user;
+  view['start-manual'].hidden = androidApp;
   message(view['mode-label'], demoLabel);
   view['auth-button'].hidden = !user;
   view['account-button'].hidden = !user || demo;
@@ -236,10 +241,12 @@ function openLogin() {
   view['login-dialog'].showModal();
 }
 
-function openScan() {
+function openScan(manual = false) {
   if (!user) return;
-  prepareRecognition();
+  if (!manual) prepareRecognition();
   view['scan-form'].reset();
+  failedScans = 0;
+  lastFailedScan = 0;
   pendingSave = null;
   recognizedVariant = '';
   view.camera.disabled = false;
@@ -249,9 +256,36 @@ function openScan() {
   view.save.disabled = true;
   view.save.textContent = 'Confirmar e salvar 1 lata';
   view['photo-preview'].hidden = true;
+  view['scan-title'].textContent = 'Registrar lata';
+  view['scan-instruction'].hidden = false;
+  view['scan-manual'].hidden = true;
+  view['variant-field'].hidden = true;
+  view.variant.disabled = true;
   message(view['save-error'], '');
   message(view['scan-status'], '');
   view['scan-dialog'].showModal();
+  if (manual) chooseVariant();
+}
+
+function chooseVariant() {
+  if (saving || pendingSave || (androidApp && failedScans < 4)) return;
+  photoRequest++;
+  clearTimeout(nativeScanTimeout);
+  stopCamera();
+  recognizedVariant = '';
+  view.camera.hidden = true;
+  view['scan-manual'].hidden = true;
+  view['photo-preview'].hidden = true;
+  view['photo-preview'].removeAttribute('src');
+  view['scan-instruction'].hidden = true;
+  view['scan-title'].textContent = 'Escolher variante';
+  view['variant-field'].hidden = false;
+  view.variant.disabled = false;
+  view.variant.value = '';
+  view.save.hidden = false;
+  view.save.disabled = true;
+  message(view['scan-status'], '');
+  view.variant.focus();
 }
 
 function stopCamera() {
@@ -267,6 +301,7 @@ async function startCamera() {
   const request = ++photoRequest;
   const video = view['camera-preview'];
   recognizedVariant = '';
+  view['scan-manual'].hidden = true;
   view.save.hidden = true;
   view.save.disabled = true;
   view.camera.disabled = true;
@@ -407,10 +442,21 @@ function showRecognition(request, suggestion, barcode) {
   if (request !== photoRequest || pendingSave || !view['scan-dialog'].open) return;
   if (suggestion && Object.hasOwn(variants, suggestion)) {
     recognizedVariant = suggestion;
+    view['scan-manual'].hidden = true;
     view.save.hidden = false;
     view.save.disabled = false;
     message(view['scan-status'], `Variante identificada: ${variants[suggestion]}. Confira antes de salvar.`);
   } else {
+    if (recognizedVariant || request === lastFailedScan) return;
+    lastFailedScan = request;
+    if (androidApp) {
+      failedScans++;
+      view['scan-manual'].hidden = failedScans < 4;
+      if (failedScans >= 4) {
+        message(view['scan-status'], 'A leitura falhou. Tente outra foto ou escolha a variante.');
+        return;
+      }
+    }
     message(view['scan-status'], barcode
       ? `Li o código ${barcode}, mas não encontrei a variante. Tente fotografar o rótulo de frente.`
       : 'Não consegui identificar a lata. Mostre o nome da variante (como ZERO ULTRA na borda da lata branca) ou vire a lata para o código de barras.');
@@ -430,8 +476,11 @@ async function identifyNativeCapture(event) {
   clearTimeout(nativeScanTimeout);
   view.camera.disabled = false;
   if (stage === 'error') {
-    message(view['scan-status'], value === 'camera_busy' ? 'A análise anterior ainda está terminando. Tente outra foto.'
-      : 'Não foi possível analisar essa captura. Tire outra foto.');
+    if (value === 'camera_busy') {
+      message(view['scan-status'], 'A análise anterior ainda está terminando. Tente outra foto.');
+    } else {
+      showRecognition(id, '');
+    }
     return;
   }
   if (recognizedVariant) return;
@@ -589,7 +638,15 @@ view['auth-button'].addEventListener('click', async () => {
     notify('Não foi possível sair. Tente novamente.');
   }
 });
-view['start-scan'].addEventListener('click', openScan);
+view['start-scan'].addEventListener('click', () => openScan());
+view['start-manual'].addEventListener('click', () => openScan(true));
+view['scan-manual'].addEventListener('click', chooseVariant);
+for (const [id, name] of Object.entries(variants)) view.variant.add(new Option(name, id));
+view.variant.addEventListener('change', () => {
+  if (view.variant.disabled || pendingSave) return;
+  recognizedVariant = Object.hasOwn(variants, view.variant.value) ? view.variant.value : '';
+  view.save.disabled = !recognizedVariant;
+});
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
   if (!saving) button.closest('dialog').close();
 }));
@@ -617,6 +674,8 @@ view['scan-form'].addEventListener('submit', async event => {
   view.save.disabled = true;
   view.save.textContent = 'Salvando…';
   view.camera.disabled = true;
+  view.variant.disabled = true;
+  view['scan-manual'].disabled = true;
   message(view['save-error'], '');
   try {
     await store.save(pendingSave.id, pendingSave.variant);
@@ -632,6 +691,7 @@ view['scan-form'].addEventListener('submit', async event => {
   } finally {
     saving = false;
     view.save.disabled = false;
+    view['scan-manual'].disabled = false;
   }
 });
 
@@ -662,4 +722,6 @@ try {
   view.locked.hidden = false;
   view.locked.querySelector('p').textContent = 'Não foi possível conectar ao serviço de login. Reabra a página para tentar novamente.';
   view['start-login'].hidden = true;
+} finally {
+  view['boot-screen'].hidden = true;
 }

@@ -4,40 +4,54 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c0d0f">
+  <meta name="theme-color" content="#080a08">
   <meta name="description" content="Registre suas latas e acompanhe o placar mensal do setor.">
   <title>Contador de Monster</title>
+  <link rel="icon" href="./assets/monster-mark.png" type="image/png">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
+  <div id="boot-screen" class="boot-screen" role="status">
+    <img src="./assets/monster-mark.png" alt="" width="90" height="110">
+    <span class="sr-only">Carregando Contador de Monster</span>
+  </div>
   <header class="topbar">
     <div class="shell topline">
       <a class="brand" href="./">
-        <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M10 8h4l1 2v6h-6v-6zM9 10h6"/></svg></span>
-        <span>Contador de Monster</span>
+        <img class="brand-mark" src="./assets/monster-mark.png" width="33" height="41" alt="">
+        <span>Contador de <strong>Monster</strong></span>
       </a>
+      <nav id="main-nav" aria-label="Painel" hidden><a href="#ranking-heading">Ranking</a><a href="#metrics-heading">Métricas</a></nav>
       <div class="top-actions"><button id="account-button" class="outline" type="button" hidden>Minha conta</button><span id="mode-label" class="pill" hidden></span><button id="auth-button" class="outline" type="button" hidden>Entrar</button></div>
     </div>
   </header>
   <main class="shell">
-    <section id="locked" class="empty locked" hidden>
-      <h1>Acesso privado</h1>
-      <p>Entre com sua conta do setor para abrir o painel.</p>
-      <button id="start-login" class="primary" type="button">Entrar</button>
+    <section id="locked" class="locked" hidden>
+      <div class="locked-copy">
+        <h1>Contador de <span>Monster</span></h1>
+        <p>Entre com sua conta do setor para abrir o painel.</p>
+        <button id="start-login" class="primary" type="button">Entrar no painel <span aria-hidden="true">↗</span></button>
+      </div>
+      <div class="locked-art" aria-hidden="true"><img src="./assets/monster-mark.png" width="340" height="420" alt=""></div>
     </section>
     <div id="dashboard" hidden>
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow" id="hero-month"></p>
           <h1>Placar <span>do setor</span></h1>
-          <p class="lede">Fotografe a lata e confirme a variante para somar no placar.</p>
+          <p class="lede" id="hero-instruction">Registre suas latas e acompanhe o ranking do mês.</p>
+          <div class="hero-actions">
+            <button id="start-scan" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/></svg> Usar câmera</button>
+            <button id="start-manual" class="outline" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Escolher variante</button>
+          </div>
         </div>
         <div class="hero-art" aria-hidden="true">
-          <div class="metal-grain"></div>
-          <img class="hero-can" src="./assets/ultra-white.webp" width="250" height="625" alt="">
+          <div class="hero-orbit"></div>
+          <img class="hero-can can-white" src="./assets/ultra-white.webp" width="250" height="625" alt="">
+          <img class="hero-can can-pipeline" src="./assets/vision/pipeline.webp" width="148" height="370" alt="">
+          <img class="hero-can can-original" src="./assets/vision/original.webp" width="148" height="370" alt="">
         </div>
-        <button id="start-scan" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/></svg> Registrar lata <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
       </section>
       <section class="stats" aria-label="Resumo do mês">
         <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l2 4v13l-2 1H8l-2-1V7zM6 7h12M6 17h12"/></svg></span><div><span class="stat-label">Minhas latas</span><strong id="my-total">—</strong></div></div>
@@ -87,7 +101,11 @@
       <div class="photo-actions">
         <button id="camera" class="outline" type="button" autofocus>Abrir câmera</button>
         <button id="take-photo" class="shutter" type="button" aria-label="Tirar foto" hidden></button>
+        <button id="scan-manual" class="outline" type="button" hidden>Escolher variante</button>
       </div>
+      <label id="variant-field" class="field" hidden>Variante
+        <select id="variant" disabled><option value="">Selecione uma variante</option></select>
+      </label>
       <p id="scan-status" class="muted" role="status"></p>
       <p id="save-error" class="error" role="alert" hidden></p>
       <button id="save" class="primary full" type="submit" hidden disabled>Confirmar e salvar 1 lata</button>
