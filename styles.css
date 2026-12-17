@@ -37,21 +37,17 @@ svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-widt
 
 .boot-screen {
   position: fixed; z-index: 10; inset: 0; display: grid; place-items: center;
-  background: #060806;
+  background: #000;
 }
 .boot-screen img {
-  object-fit: contain; filter: drop-shadow(0 0 24px #76e01b70);
-  animation: logo-pulse 1.4s ease-in-out infinite alternate;
+  display: block; width: min(384px, 100vw, 80dvh); height: auto;
 }
 .app-screen { visibility: hidden; }
 .app-screen.is-ready { visibility: visible; animation: reveal-app .48s ease-out both; }
 @keyframes reveal-app { from { opacity: 0; } to { opacity: 1; } }
-@keyframes logo-pulse {
-  from { opacity: .36; transform: scale(.91); }
-  to { opacity: 1; transform: scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .boot-screen img, .app-screen.is-ready { animation: none; }
+  .boot-screen img { width: 90px; }
+  .app-screen.is-ready { animation: none; }
 }
 
 .topbar { border-bottom: 1px solid var(--line); background: #080b08; }

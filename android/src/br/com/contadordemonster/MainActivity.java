@@ -149,6 +149,8 @@ public final class MainActivity extends Activity {
         if (path.endsWith(".js")) return "text/javascript";
         if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".webp")) return "image/webp";
+        if (path.endsWith(".gif")) return "image/gif";
+        if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".woff2")) return "font/woff2";
         return "application/octet-stream";
     }

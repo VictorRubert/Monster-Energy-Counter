@@ -23,7 +23,10 @@
 </head>
 <body>
   <div id="boot-screen" class="boot-screen" role="status">
-    <img src="./assets/monster-mark.png" alt="" width="90" height="110">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="./assets/monster-mark.png">
+      <img src="./assets/monster-loading.gif" alt="" width="384" height="480">
+    </picture>
     <span class="sr-only">Carregando Contador de Monster</span>
   </div>
   <div id="app-screen" class="app-screen" inert>
