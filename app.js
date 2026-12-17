@@ -14,6 +14,10 @@ let cameraStream;
 let recognizedVariant = '';
 const nativeCamera = window.MonsterCamera;
 const androidApp = Boolean(nativeCamera || window.MonsterTextRecognition);
+const mobileBrowser = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 0 && (/Macintosh/i.test(navigator.userAgent) || matchMedia('(pointer: coarse) and (hover: none)').matches));
+const apkRepository = 'VictorRubert/Monster-Energy-Counter';
+const apkBranch = 'android-downloads';
 let nativeScanTimeout;
 let failedScans = 0;
 let lastFailedScan = 0;
@@ -35,6 +39,35 @@ function notify(value) {
   message(view.toast, value);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => message(view.toast, ''), 4800);
+}
+
+async function downloadLatestApk() {
+  const button = view['download-button'];
+  if (button.hidden || button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Buscando APK…';
+  try {
+    const response = await fetch(`https://api.github.com/repos/${apkRepository}/contents?ref=${apkBranch}`);
+    if (!response.ok) throw new Error('Catálogo de APKs indisponível');
+    const files = await response.json();
+    const apks = files.flatMap(file => {
+      const match = /^contador-de-monster-(\d+\.\d+\.\d+)(-previa)?\.apk$/.exec(file.name);
+      return file.type === 'file' && match ? [{ name: file.name, version: match[1], preview: Boolean(match[2]) }] : [];
+    });
+    apks.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }) || Number(a.preview) - Number(b.preview));
+    const latest = apks[0];
+    if (!latest) throw new Error('Nenhum APK disponível');
+    if (button.hidden) return;
+    const link = document.createElement('a');
+    link.href = `https://raw.githubusercontent.com/${apkRepository}/${apkBranch}/${latest.name}`;
+    link.download = latest.name;
+    link.click();
+  } catch {
+    notify('Não foi possível buscar o APK. Tente novamente em instantes.');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Download';
+  }
 }
 
 function startLoading() {
@@ -60,6 +93,7 @@ function setSession(profile) {
   message(view['mode-label'], demoLabel);
   view['auth-button'].hidden = !user;
   view['account-button'].hidden = !user || demo;
+  view['download-button'].hidden = !user || androidApp || mobileBrowser;
   view['auth-button'].textContent = 'Sair';
   if (user) return updateBoard();
   else {
@@ -560,6 +594,7 @@ window.addEventListener('storage', event => {
   if (demo && user && event.key === 'contador-monster:demo:v1') updateBoard();
 });
 view['start-login'].addEventListener('click', openLogin);
+view['download-button'].addEventListener('click', downloadLatestApk);
 function showAvatar(image) {
   const preview = view['account-avatar'];
   preview.hidden = !isAvatar(image);
