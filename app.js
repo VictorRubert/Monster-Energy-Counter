@@ -9,6 +9,8 @@ let store;
 let user;
 let boardRequest = 0;
 let dailyRequest = 0;
+let managedSelection;
+let recordMutating = false;
 let renderedPeriod;
 let photoRequest = 0;
 let cameraStream;
@@ -29,6 +31,8 @@ let toastTimer;
 
 const number = new Intl.NumberFormat('pt-BR');
 const names = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+const recordTime = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium', timeZone: 'America/Sao_Paulo' });
+const recordDay = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' });
 const demoLabel = demo ? 'Demonstração' : '';
 
 function message(node, value) {
@@ -116,6 +120,7 @@ function setSession(profile) {
     }
     if (view['account-dialog'].open) view['account-dialog'].close();
     if (view['scan-dialog'].open) view['scan-dialog'].close();
+    if (view['manage-records'].open) view['manage-records'].close();
     stopCamera();
   }
 }
@@ -208,7 +213,7 @@ async function updateDailyRecords() {
     if (request !== dailyRequest) return;
     const people = new Map();
     for (const row of rows) {
-      if (!people.has(row.member_id)) people.set(row.member_id, { name: row.name, total: 0, variants: [] });
+      if (!people.has(row.member_id)) people.set(row.member_id, { id: row.member_id, name: row.name, total: 0, variants: [] });
       const person = people.get(row.member_id);
       person.total += Number(row.total);
       person.variants.push(row);
@@ -235,7 +240,19 @@ async function updateDailyRecords() {
       const count = document.createElement('strong');
       count.className = 'daily-total';
       count.textContent = `${number.format(person.total)} ${person.total === 1 ? 'lata' : 'latas'}`;
-      entry.append(identity, variantsLine, count);
+      const actions = document.createElement('div');
+      actions.className = 'daily-entry-actions';
+      actions.append(count);
+      if (user.is_admin && !demo) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'outline';
+        button.textContent = 'Gerenciar';
+        button.setAttribute('aria-label', `Gerenciar registros de ${person.name}`);
+        button.addEventListener('click', () => openManagedRecords(person, day));
+        actions.append(button);
+      }
+      entry.append(identity, variantsLine, actions);
       fragment.append(entry);
     }
     entries.append(fragment);
@@ -251,6 +268,82 @@ async function updateDailyRecords() {
 
 function refreshDashboard() {
   return Promise.all([updateBoard(), updateDailyRecords()]);
+}
+
+function openManagedRecords(person, day) {
+  if (!user?.is_admin || recordMutating) return;
+  managedSelection = { person, day, user };
+  view['manage-details'].textContent = `${person.name} · ${recordDay.format(new Date(`${day}T00:00:00Z`))}`;
+  view['manage-records'].showModal();
+  loadManagedRecords(managedSelection);
+}
+
+function manageError(error) {
+  if (error?.code === 'PGRST202') return 'Ative a migração de gerenciamento no Supabase para editar ou excluir.';
+  if (error?.code === '42501') return 'Sua conta não tem permissão para gerenciar registros.';
+  return 'Não foi possível concluir a operação. Tente novamente.';
+}
+
+async function loadManagedRecords(selection, notice = '') {
+  const list = view['manage-list'];
+  const status = view['manage-status'];
+  list.replaceChildren();
+  message(status, 'Carregando os registros…');
+  try {
+    const records = await store.adminDailyEntries(selection.day, selection.person.id);
+    if (managedSelection !== selection || !view['manage-records'].open) return;
+    for (const record of records) {
+      const node = view['manage-row'].content.cloneNode(true);
+      const form = node.querySelector('form');
+      const time = recordTime.format(new Date(record.created_at));
+      node.querySelector('.manage-time').textContent = time;
+      const variant = node.querySelector('select');
+      const save = node.querySelector('button[type="submit"]');
+      const remove = node.querySelector('.delete-record');
+      if (!Object.hasOwn(variants, record.variant)) variant.add(new Option(record.variant, record.variant));
+      variant.value = record.variant;
+      variant.addEventListener('change', () => { save.disabled = variant.value === record.variant; });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (Object.hasOwn(variants, variant.value) && record.variant !== variant.value) {
+          changeManagedRecord(selection, record, variant.value);
+        }
+      });
+      remove.addEventListener('click', () => {
+        if (window.confirm(`Excluir uma lata de ${variants[record.variant] ?? record.variant}, registrada por ${selection.person.name} às ${time}?`)) {
+          changeManagedRecord(selection, record, null);
+        }
+      });
+      list.append(node);
+    }
+    message(status, [notice, records.length ? '' : 'Nenhuma lata registrada por esta pessoa nesta data.'].filter(Boolean).join(' '));
+  } catch (error) {
+    if (managedSelection === selection && view['manage-records'].open) message(status, manageError(error));
+  }
+}
+
+async function changeManagedRecord(selection, record, replacement) {
+  if (recordMutating || managedSelection !== selection || user !== selection.user || !user?.is_admin) return;
+  recordMutating = true;
+  view['manage-list'].disabled = true;
+  view['manage-close'].disabled = true;
+  message(view['manage-status'], 'Salvando…');
+  try {
+    await store.changeRecord(record, replacement);
+    if (user !== selection.user) return;
+    await Promise.all([refreshDashboard(), loadManagedRecords(selection, replacement === null ? 'Registro excluído.' : 'Variante atualizada.')]);
+  } catch (error) {
+    if (managedSelection !== selection || !view['manage-records'].open) return;
+    if (error?.code === '40001') {
+      await Promise.all([refreshDashboard(), loadManagedRecords(selection, 'O registro foi alterado em outra sessão.')]);
+    } else {
+      message(view['manage-status'], manageError(error));
+    }
+  } finally {
+    recordMutating = false;
+    view['manage-list'].disabled = false;
+    view['manage-close'].disabled = false;
+  }
 }
 
 async function updateMetrics(month, current, request) {
@@ -788,6 +881,15 @@ view['start-scan'].addEventListener('click', () => openScan());
 view['start-manual'].addEventListener('click', () => openScan(true));
 view['scan-manual'].addEventListener('click', chooseVariant);
 for (const [id, name] of Object.entries(variants)) view.variant.add(new Option(name, id));
+const manageVariant = view['manage-row'].content.querySelector('select');
+for (const option of Array.from(view.variant.options).slice(1)) manageVariant.add(option.cloneNode(true));
+view['manage-records'].addEventListener('cancel', event => {
+  if (recordMutating) event.preventDefault();
+});
+view['manage-records'].addEventListener('close', () => {
+  managedSelection = null;
+  view['manage-list'].replaceChildren();
+});
 view.variant.addEventListener('change', () => {
   if (view.variant.disabled || pendingSave) return;
   recognizedVariant = Object.hasOwn(variants, view.variant.value) ? view.variant.value : '';

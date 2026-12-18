@@ -121,6 +121,19 @@
   <footer class="shell footer"><span>Horário de Brasília</span></footer>
   <div id="toast" class="toast" role="status" hidden></div>
   </div>
+  <dialog id="manage-records" aria-labelledby="manage-heading">
+    <div class="dialog-header"><h2 id="manage-heading">Gerenciar registros</h2><button id="manage-close" class="close" type="button" data-close aria-label="Fechar">×</button></div>
+    <p id="manage-details" class="muted"></p>
+    <p id="manage-status" class="muted" role="status" hidden></p>
+    <fieldset id="manage-list" class="manage-list" aria-label="Latas registradas"></fieldset>
+  </dialog>
+  <template id="manage-row">
+    <form class="manage-row">
+      <span class="manage-time muted"></span>
+      <label class="field">Variante <select class="manage-variant" required></select></label>
+      <div class="manage-actions"><button class="outline" type="submit" disabled>Salvar</button><button class="outline delete-record" type="button">Excluir</button></div>
+    </form>
+  </template>
   <dialog id="scan-dialog" aria-labelledby="scan-title">
     <div class="dialog-header"><h2 id="scan-title">Registrar lata</h2><button class="close" type="button" data-close aria-label="Fechar">×</button></div>
     <form id="scan-form">

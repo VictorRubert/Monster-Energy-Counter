@@ -215,6 +215,13 @@ dialog::backdrop { background: #050608c9; backdrop-filter: blur(4px); }
 .daily-entries .person { min-width: 0; overflow-wrap: anywhere; }
 .daily-variants { margin: 0; color: #c0cbbc; font-size: .86rem; line-height: 1.5; }
 .daily-total { color: var(--ice); font: 800 1.3rem/1 var(--display); white-space: nowrap; }
+.daily-entry-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.daily-entry-actions .outline { min-height: 34px; padding: 5px 9px; }
+.manage-list { min-width: 0; margin: 0; padding: 0; border: 0; }
+.manage-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.manage-time { display: block; margin-block: 0 6px; }
+.manage-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.delete-record { color: #ffb4ae; }
 @media (max-width: 640px) {
   .daily-entries > li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding-inline: 10px; }
   .daily-variants { grid-column: 1 / -1; grid-row: 2; font-size: .8rem; }

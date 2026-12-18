@@ -229,6 +229,17 @@ export async function cloudStore(config) {
       if (error) throw error;
       return data;
     },
+    async adminDailyEntries(day, member) {
+      const { data, error } = await client.rpc('monster_admin_daily_entries', { selected_day: day, selected_member: member });
+      if (error) throw error;
+      return data;
+    },
+    async changeRecord(record, replacement) {
+      const { error } = await client.rpc('monster_admin_change_record', {
+        target_id: record.id, expected_variant: record.variant, replacement,
+      });
+      if (error) throw error;
+    },
     async metrics(month) {
       const { data, error } = await client.rpc('monster_metrics', { period: `${month}-01` });
       if (error) throw error;
