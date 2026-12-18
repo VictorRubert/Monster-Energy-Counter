@@ -36,7 +36,7 @@
         <img class="brand-mark" src="./assets/monster-mark.png" width="33" height="41" alt="">
         <span>Contador de <strong>Monster</strong></span>
       </a>
-      <nav id="main-nav" aria-label="Painel" hidden><a href="#ranking-heading">Ranking</a><a href="#metrics-heading">Métricas</a></nav>
+      <nav id="main-nav" aria-label="Painel" hidden><a href="#ranking-heading">Ranking</a><a href="#metrics-heading">Métricas</a><a href="#daily-heading">Registros</a></nav>
       <div class="top-actions">
         <button id="download-button" class="outline" type="button" hidden>Download</button>
         <button id="account-button" class="outline" type="button" hidden>Minha conta</button>
@@ -107,6 +107,14 @@
             <div><h3>Variantes</h3><ol id="metrics-flavors" class="flavor-chart"></ol></div>
           </div>
         </div>
+      </section>
+      <section class="ranking daily-records" aria-labelledby="daily-heading">
+        <div class="ranking-title">
+          <div><h2 id="daily-heading">Registros do dia</h2><p id="daily-summary" hidden></p></div>
+          <label class="ranking-filters"><span class="sr-only">Data dos registros</span><input id="daily-date" type="date" min="0001-01-01" required></label>
+        </div>
+        <p id="daily-status" class="empty" role="status" hidden></p>
+        <ul id="daily-entries" class="daily-entries" hidden></ul>
       </section>
     </div>
   </main>

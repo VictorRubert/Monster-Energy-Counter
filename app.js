@@ -1,13 +1,14 @@
 import { config } from './config.js';
 import { variants, suggestFromText } from './catalog.js';
 import { identifyBarcode, identifyVariant, lookupBarcode, prepareRecognition, readPrintedBarcode } from './recognition.js';
-import { annualLeaderboard, cloudStore, demoStore, monthKey, monthTitle } from './store.js';
+import { annualLeaderboard, cloudStore, demoStore, monthKey, monthTitle, todayKey } from './store.js';
 
 const view = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 const demo = !config.supabaseUrl && !config.supabaseKey;
 let store;
 let user;
 let boardRequest = 0;
+let dailyRequest = 0;
 let renderedPeriod;
 let photoRequest = 0;
 let cameraStream;
@@ -95,19 +96,22 @@ function setSession(profile) {
   view['account-button'].hidden = !user || demo;
   view['download-button'].hidden = !user || androidApp || mobileBrowser;
   view['auth-button'].textContent = 'Sair';
-  if (user) return updateBoard();
+  if (user) return refreshDashboard();
   else {
     boardRequest++;
+    dailyRequest++;
     renderedPeriod = null;
     view.scores.replaceChildren();
     view['score-table'].hidden = true;
     view['metrics-content'].hidden = true;
     view['metrics-days'].replaceChildren();
     view['metrics-flavors'].replaceChildren();
+    view['daily-entries'].replaceChildren();
+    view['daily-entries'].hidden = true;
     for (const id of ['my-total', 'my-rank', 'team-total', 'metrics-total', 'metrics-people', 'metrics-difference']) {
       view[id].textContent = '—';
     }
-    for (const id of ['winner', 'board-message', 'metrics-status', 'metrics-period', 'toast']) {
+    for (const id of ['winner', 'board-message', 'metrics-status', 'metrics-period', 'daily-summary', 'daily-status', 'toast']) {
       message(view[id], '');
     }
     if (view['account-dialog'].open) view['account-dialog'].close();
@@ -178,6 +182,75 @@ function sessionRevoked(error) {
   setSession(null);
   notify('Acesso encerrado. Entre novamente com uma conta ativa.');
   return true;
+}
+
+async function updateDailyRecords() {
+  if (!user) return;
+  const request = ++dailyRequest;
+  const dateInput = view['daily-date'];
+  const today = todayKey();
+  if (!dateInput.max || dateInput.value === dateInput.max) dateInput.value = today;
+  dateInput.max = today;
+  const day = dateInput.value;
+  const entries = view['daily-entries'];
+  const status = view['daily-status'];
+  const summary = view['daily-summary'];
+  entries.hidden = true;
+  entries.replaceChildren();
+  message(summary, '');
+  if (!dateInput.validity.valid) {
+    message(status, 'Escolha uma data até hoje.');
+    return;
+  }
+  message(status, 'Carregando os registros…');
+  try {
+    const rows = await store.dailyRecords(day);
+    if (request !== dailyRequest) return;
+    const people = new Map();
+    for (const row of rows) {
+      if (!people.has(row.member_id)) people.set(row.member_id, { name: row.name, total: 0, variants: [] });
+      const person = people.get(row.member_id);
+      person.total += Number(row.total);
+      person.variants.push(row);
+    }
+    const ordered = [...people.values()].sort((a, b) => b.total - a.total || names.compare(a.name, b.name));
+    const fragment = document.createDocumentFragment();
+    let total = 0;
+    for (const person of ordered) {
+      total += person.total;
+      const entry = document.createElement('li');
+      const identity = document.createElement('div');
+      identity.className = 'person';
+      const badge = document.createElement('span');
+      badge.className = 'avatar';
+      badge.setAttribute('aria-hidden', 'true');
+      badge.textContent = initials(person.name);
+      const name = document.createElement('strong');
+      name.textContent = person.name;
+      identity.append(badge, name);
+      const variantsLine = document.createElement('p');
+      variantsLine.className = 'daily-variants';
+      const breakdown = person.variants.sort((a, b) => b.total - a.total || names.compare(a.variant, b.variant));
+      variantsLine.textContent = breakdown.map(row => `${number.format(row.total)} ${variants[row.variant] ?? row.variant}`).join(' + ');
+      const count = document.createElement('strong');
+      count.className = 'daily-total';
+      count.textContent = `${number.format(person.total)} ${person.total === 1 ? 'lata' : 'latas'}`;
+      entry.append(identity, variantsLine, count);
+      fragment.append(entry);
+    }
+    entries.append(fragment);
+    entries.hidden = !ordered.length;
+    message(summary, ordered.length ? `${number.format(total)} ${total === 1 ? 'lata' : 'latas'} · ${number.format(ordered.length)} ${ordered.length === 1 ? 'pessoa' : 'pessoas'}` : '');
+    message(status, ordered.length ? '' : 'Nenhuma lata registrada nesta data.');
+  } catch (error) {
+    if (request !== dailyRequest || sessionRevoked(error)) return;
+    message(status, error?.code === 'PGRST202' ? 'Os registros do dia ainda precisam ser ativados no Supabase.'
+      : 'Não foi possível carregar os registros desta data.');
+  }
+}
+
+function refreshDashboard() {
+  return Promise.all([updateBoard(), updateDailyRecords()]);
 }
 
 async function updateMetrics(month, current, request) {
@@ -584,14 +657,15 @@ function pauseCamera() {
 for (const filter of [view.month, view['ranking-period'], view['ranking-year']]) {
   filter.addEventListener('change', updateBoard);
 }
+view['daily-date'].addEventListener('change', updateDailyRecords);
 window.addEventListener('focus', () => {
-  if (user && !document.hidden && view['boot-screen'].hidden) updateBoard();
+  if (user && !document.hidden && view['boot-screen'].hidden) refreshDashboard();
 });
 setInterval(() => {
-  if (user && !document.hidden && view['boot-screen'].hidden) updateBoard();
+  if (user && !document.hidden && view['boot-screen'].hidden) refreshDashboard();
 }, 60000);
 window.addEventListener('storage', event => {
-  if (demo && user && event.key === 'contador-monster:demo:v1') updateBoard();
+  if (demo && user && event.key === 'contador-monster:demo:v1') refreshDashboard();
 });
 view['start-login'].addEventListener('click', openLogin);
 view['download-button'].addEventListener('click', downloadLatestApk);
@@ -754,7 +828,7 @@ view['scan-form'].addEventListener('submit', async event => {
     if (!user) return;
     view['scan-dialog'].close();
     view.month.value = monthKey();
-    updateBoard();
+    refreshDashboard();
     notify('1 lata salva no placar.');
   } catch (error) {
     if (sessionRevoked(error)) return;

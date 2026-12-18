@@ -205,6 +205,20 @@ dialog::backdrop { background: #050608c9; backdrop-filter: blur(4px); }
 }
 
 .sector-metrics { margin-top: 20px; }
+.daily-records { margin-top: 20px; }
+.daily-entries { margin: 0; padding: 0; list-style: none; }
+.daily-entries > li {
+  display: grid; grid-template-columns: minmax(9rem, .65fr) minmax(0, 1.6fr) auto;
+  align-items: center; gap: 14px; min-height: 60px; padding: 12px 22px;
+  border-top: 1px solid var(--line);
+}
+.daily-entries .person { min-width: 0; overflow-wrap: anywhere; }
+.daily-variants { margin: 0; color: #c0cbbc; font-size: .86rem; line-height: 1.5; }
+.daily-total { color: var(--ice); font: 800 1.3rem/1 var(--display); white-space: nowrap; }
+@media (max-width: 640px) {
+  .daily-entries > li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding-inline: 10px; }
+  .daily-variants { grid-column: 1 / -1; grid-row: 2; font-size: .8rem; }
+}
 .metrics-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 20px 20px; }
 .metrics-totals div { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .metrics-totals dt, .metrics-totals small { color: var(--muted); font-size: .76rem; }

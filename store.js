@@ -31,7 +31,7 @@ function previousMonth(key) {
   return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
 }
 
-function todayKey() {
+export function todayKey() {
   const now = new Date();
   const day = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: '2-digit' }).format(now);
   return `${monthKey(now)}-${day}`;
@@ -101,6 +101,12 @@ export function demoStore() {
       return demoPeople.map(person => ({
         ...person, total: records.filter(row => row.userId === person.id).length,
       }));
+    },
+    async dailyRecords(day) {
+      requireLogin();
+      const records = demoRecords().filter(row => row.day === day);
+      return demoPeople.flatMap(person => tally(records.filter(row => row.userId === person.id), 'variant')
+        .map(row => ({ ...row, member_id: person.id, name: person.name })));
     },
     async metrics(month) {
       requireLogin();
@@ -215,6 +221,11 @@ export async function cloudStore(config) {
         if (error.code !== 'PGRST202') throw error;
       }
       const { data, error } = await client.rpc('monster_leaderboard', params);
+      if (error) throw error;
+      return data;
+    },
+    async dailyRecords(day) {
+      const { data, error } = await client.rpc('monster_daily_records', { selected_day: day });
       if (error) throw error;
       return data;
     },
